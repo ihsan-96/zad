@@ -1,0 +1,18 @@
+# Assistant and editor files (kept local)
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.claude/
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets and local state
+.env
+.env.*
+.dev.vars
+*.pem
+.wrangler/
+node_modules/
+dist/
+__pycache__/
