@@ -93,7 +93,7 @@ export function stallPage(s: Seller, products: Product[], photos: string[], base
 <p class="muted">${esc(s.about ?? "")}</p>
 <div>${s.zone ? `<span class="tag">📍 ${esc(s.zone)}</span>` : ""}${s.town ? `<span class="tag">🏡 ${esc(s.town)}</span>` : ""}${s.instagram ? `<span class="tag">IG ${esc(s.instagram)}</span>` : ""}${s.claimed ? `<span class="tag ok">Seller on Zad</span>` : `<span class="tag">Spotted by visitors · a Zad host contacts the seller for you</span>`}</div>
 ${photos.length ? `<div style="display:flex;gap:8px;overflow:auto;margin-top:10px">${photos.map((p) => `<img src="/media/${esc(p)}" style="height:120px;border-radius:10px">`).join("")}</div>` : ""}
-<div class="row" style="margin-top:10px"><button class="secondary" id="save">★ Save this stall</button><a href="/s/${esc(s.slug)}/qr" style="flex:0 0 auto;align-self:center" class="muted">QR</a></div>
+<div style="margin-top:10px"><button class="secondary" id="save">★ Save this stall</button></div>
 </div>
 
 <form id="order" class="card">
@@ -182,11 +182,37 @@ export function consolePage(key: string, data: { orders: any[]; messages: any[];
 <div class="card"><h2>Orders</h2>${data.orders
 			.map(
 				(o) => `<div class="product"><div style="flex:1">#${o.id} · ${esc(o.stall)} · ${esc(o.status)}${o.seller_phone ? "" : " · <b>host must call seller</b>"}<br><span class="muted">${esc(o.items)}</span></div>
-${o.status === "pending" ? `<form method="post" action="/console/confirm/${o.id}?key=${esc(key)}" style="flex:0 0 110px"><button>Confirm</button></form>` : ""}</div>`,
+${o.status === "pending" ? `<form method="post" action="/seller/console/confirm/${o.id}?key=${esc(key)}" style="flex:0 0 110px"><button>Confirm</button></form>` : ""}</div>`,
 			)
 			.join("") || "<p class='muted'>None</p>"}</div>
 <div class="card"><h2>Seller messages</h2>${data.messages.map((m) => `<div class="muted">${esc(m.created_at)} · ${esc(m.direction)} · seller ${esc(m.seller_id)}: ${esc(m.body)}</div>`).join("")}</div>
 <script>document.getElementById('sim').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);document.getElementById('simOut').textContent='…';
-const r=await fetch('/console/simulate?key=${encodeURIComponent(key)}',{method:'POST',body:fd}).then(r=>r.json());document.getElementById('simOut').textContent=(r.replies||[r.error]).join('\\n\\n')}</script>`,
+const r=await fetch('/seller/console/simulate?key=${encodeURIComponent(key)}',{method:'POST',body:fd}).then(r=>r.json());document.getElementById('simOut').textContent=(r.replies||[r.error]).join('\\n\\n')}</script>`,
+	);
+}
+
+export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; query: string | null }) {
+	return layout(
+		"Zad for sellers · للبائعين",
+		`<div class="card" dir="rtl" style="text-align:right">
+<h1>زاد للبائعين</h1>
+<p>زوار مهرجان ليوا يقدرون يطلبون منك بعد ما يرجعون بيوتهم. ما تحتاج تطبيق ولا موقع.</p>
+<ul>
+<li>أرسل لنا على واتساب أي شي عندك: رسالة صوتية، نص، صورة البسطة، لوحة الأسعار أو لقطة شاشة من انستغرام. نحن نرتب متجرك.</li>
+<li>لما يجيك طلب، رد بكلمة وحدة: «تمام» للتأكيد أو «لا» للاعتذار.</li>
+<li>المندوب يمر عليك يوم الخميس أو الأحد ويستلم الطرد. الزبون يدفع لك مباشرة.</li>
+</ul>
+<p class="muted">${o.whatsapp ? "رقم واتساب زاد: سيظهر هنا." : "رقم واتساب زاد قريباً. إلى ذلك الحين، كلّم مضيف زاد في منطقتك."}</p>
+</div>
+<div class="card">
+<h2>Zad for sellers</h2>
+<p>Visitors who met you at Liwa Festival can order from you after they go home. No app, no website. Send Zad anything you have on WhatsApp (a voice note, text, a photo of your stall or price board, an Instagram screenshot) and Zad builds your shop. When an order comes, reply with one word. A courier collects on Thursday or Sunday, and the buyer pays you directly.</p>
+</div>
+<form class="card" method="get" action="/seller">
+<h2>Print your QR code · اطبع رمز QR</h2>
+<p class="muted">Enter your stall link name (the part after /s/ in your shop link).</p>
+<div class="row"><input name="stall" placeholder="e.g. bait-al-tamr-1" value="${esc(o.query ?? "")}"><button style="flex:0 0 120px">Find</button></div>
+${o.query ? (o.found ? `<p><a href="/seller/qr/${esc(o.found.slug)}">QR for ${esc(o.found.name ?? o.found.name_ar)}</a></p>` : `<p class="muted">No stall with that link.</p>`) : ""}
+</form>`,
 	);
 }

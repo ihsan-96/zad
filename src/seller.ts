@@ -354,6 +354,6 @@ async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | 
 	await db().prepare("UPDATE sellers SET status = 'live' WHERE id = ?").bind(sellerId).run();
 	await logEvent("seller_live", {}, sellerId);
 	return `🎉 متجرك جاهز: ${baseUrl}/s/${s.slug}
-رمز QR للطباعة عند البسطة: ${baseUrl}/s/${s.slug}/qr
+رمز QR للطباعة عند البسطة: ${baseUrl}/seller/qr/${s.slug}
 أي زائر يمسح الرمز يقدر يطلب منك بعد ما يرجع بيته.`;
 }

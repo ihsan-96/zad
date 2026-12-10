@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import qrcode from "qrcode-generator";
 import { db, ensureSchema, logEvent, sellerBySlug, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
-import { consolePage, esc, homePage, layout, mePage, orderPage, stallCard, stallPage } from "./pages.ts";
+import { consolePage, esc, homePage, layout, mePage, orderPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
+import { whatsappConfigured } from "./whatsapp.ts";
 import { confirmOrder, handleSellerMessage, lastAgentOutput } from "./seller.ts";
 import { lastReaderError } from "./vision.ts";
 import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
@@ -37,12 +38,12 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	const m = (re: RegExp) => path.match(re);
 
 	// ---- WhatsApp webhook (seller channel) ----
-	if (path === "/wa/webhook" && req.method === "GET") {
+	if (path === "/seller/whatsapp" && req.method === "GET") {
 		const ok =
 			url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env.WA_VERIFY_TOKEN;
 		return ok ? new Response(url.searchParams.get("hub.challenge") ?? "") : new Response("forbidden", { status: 403 });
 	}
-	if (path === "/wa/webhook" && req.method === "POST") {
+	if (path === "/seller/whatsapp" && req.method === "POST") {
 		const payload = await req.json().catch(() => null);
 		const msgs = parseWebhook(payload);
 		// Reply after acknowledging, so WhatsApp does not retry.
@@ -98,7 +99,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return json({ slug: r.stall.slug, name: r.stall.name, added: r.added, ...(isAdmin(url) ? { read: r.read, readerError: lastReaderError.value } : {}) });
 	}
 
-	let mm = m(/^\/s\/([\w-]+)\/qr$/);
+	let mm = m(/^\/seller\/qr\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
 		if (!s) return html(layout("Not found", "<p>Stall not found.</p>"), 404);
@@ -201,8 +202,15 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return html(mePage(buyer.token, stalls, orders));
 	}
 
+	// ---- Seller side: everything for sellers and Zad hosts lives under /seller ----
+	if (path === "/seller" || path === "/seller/") {
+		const slug = url.searchParams.get("stall");
+		const found = slug ? await sellerBySlug(slug) : null;
+		return html(sellerHomePage({ whatsapp: whatsappConfigured(), found, query: slug }));
+	}
+
 	// ---- Operator console (Zad host) ----
-	if (path === "/console") {
+	if (path === "/seller/console") {
 		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
 		const orders = (
 			await db()
@@ -219,7 +227,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return html(consolePage(url.searchParams.get("key")!, { orders, messages, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }));
 	}
 
-	mm = m(/^\/console\/confirm\/(\d+)$/);
+	mm = m(/^\/seller\/console\/confirm\/(\d+)$/);
 	if (mm && req.method === "POST") {
 		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
 		const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(Number(mm[1])).first<Order>();
@@ -227,10 +235,10 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			await confirmOrder(o.seller_id, o.id, base);
 			await logEvent("host_confirmed", { order_id: o.id }, o.seller_id, o.buyer_id);
 		}
-		return Response.redirect(`${base}/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
 	}
 
-	if (path === "/console/simulate" && req.method === "POST") {
+	if (path === "/seller/console/simulate" && req.method === "POST") {
 		if (!isAdmin(url)) return json({ error: "forbidden" }, 403);
 		const fd = await req.formData();
 		const phone = String(fd.get("phone") ?? "").replace(/\D/g, "");
