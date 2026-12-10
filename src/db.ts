@@ -3,11 +3,16 @@ import { env } from "cloudflare:workers";
 const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS sellers (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		phone TEXT UNIQUE NOT NULL,
+		phone TEXT UNIQUE,
 		slug TEXT UNIQUE,
 		name TEXT,
+		name_ar TEXT,
 		town TEXT,
+		zone TEXT,
+		instagram TEXT,
 		about TEXT,
+		source TEXT DEFAULT 'seller',
+		claimed INTEGER DEFAULT 0,
 		lang TEXT DEFAULT 'ar',
 		fee_payer TEXT DEFAULT 'buyer',
 		status TEXT DEFAULT 'onboarding',
@@ -86,10 +91,15 @@ export async function ensureSchema(): Promise<void> {
 
 export interface Seller {
 	id: number;
-	phone: string;
+	phone: string | null;
 	slug: string | null;
 	name: string | null;
+	name_ar: string | null;
 	town: string | null;
+	zone: string | null;
+	instagram: string | null;
+	source: string;
+	claimed: number;
 	about: string | null;
 	lang: string;
 	fee_payer: string;
@@ -157,6 +167,16 @@ export async function sellerById(id: number) {
 export async function liveSellers() {
 	const r = await db().prepare("SELECT * FROM sellers WHERE status = 'live' ORDER BY id").all<Seller>();
 	return r.results;
+}
+
+/** Normalises UAE numbers to international digits (9715XXXXXXXX). */
+export function normalisePhone(raw: string | null | undefined): string | null {
+	if (!raw) return null;
+	let d = raw.replace(/\D/g, "");
+	if (d.startsWith("00")) d = d.slice(2);
+	if (d.startsWith("05") && d.length === 10) d = "971" + d.slice(1);
+	if (d.startsWith("5") && d.length === 9) d = "971" + d;
+	return d.length >= 9 ? d : null;
 }
 
 export async function productsFor(sellerId: number, includeDrafts = false) {

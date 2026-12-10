@@ -1,0 +1,192 @@
+import type { Order, OrderItem, Product, Seller } from "./db.ts";
+
+export const esc = (s: unknown) =>
+	String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const CSS = `
+:root{--sand:#f6efe3;--dune:#e3c9a0;--ink:#2b2118;--muted:#7a6a58;--accent:#b5562b;--ok:#2f7a4b;--card:#fffaf2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--sand);color:var(--ink);line-height:1.45}
+header{background:var(--ink);color:var(--sand);padding:14px 18px;display:flex;align-items:center;justify-content:space-between}
+header a{color:var(--sand);text-decoration:none}.brand{font-weight:800;font-size:20px;letter-spacing:.5px}.brand small{font-weight:400;opacity:.75;font-size:13px;margin-inline-start:8px}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--dune);border-radius:14px;padding:14px;margin:12px 0}
+h1{font-size:22px;margin:6px 0}h2{font-size:17px;margin:4px 0 8px}
+.muted{color:var(--muted);font-size:14px}
+input,select,textarea,button{font:inherit;border-radius:10px;border:1px solid var(--dune);padding:10px;width:100%;background:#fff}
+button{background:var(--accent);color:#fff;border:0;font-weight:700;cursor:pointer}button.secondary{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+button:disabled{opacity:.6}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.stall{display:flex;gap:12px;align-items:flex-start;text-decoration:none;color:inherit}
+.thumb{width:64px;height:64px;border-radius:10px;object-fit:cover;background:var(--dune);flex:none}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--dune);margin-inline-end:4px}
+.tag.ok{background:#d6ecdc;color:var(--ok)}
+.product{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px dashed var(--dune)}
+.product:first-child{border-top:0}.product .qty{width:70px;flex:none}
+.answer{font-size:16px}
+.hidden{display:none}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:24px}
+`;
+
+export function layout(title: string, body: string, opts: { dir?: "rtl" | "ltr" } = {}) {
+	return `<!doctype html><html lang="en" dir="${opts.dir ?? "ltr"}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>${CSS}</style></head><body>
+<header><a class="brand" href="/">Zad زاد<small>Liwa, after the visit</small></a><a href="/me" id="meLink">My stalls ★</a></header>
+<main>${body}</main>
+<footer>Zad · Tatweer Hackathon 2026 · Al Dhafra · <a href="https://github.com/ihsan-96/zad">open source</a></footer>
+<script>
+const zadToken=()=>localStorage.getItem('zadToken');
+const setToken=t=>{if(t)localStorage.setItem('zadToken',t)};
+document.getElementById('meLink').href='/me/'+(zadToken()||'new');
+</script></body></html>`;
+}
+
+export function stallCard(s: Seller, photo?: string | null) {
+	return `<a class="stall card" href="/s/${esc(s.slug)}">
+<img class="thumb" src="${photo ? "/media/" + esc(photo) : "data:image/gif;base64,R0lGODlhAQABAAAAACw="}" alt="">
+<div><h2>${esc(s.name ?? s.name_ar ?? "Stall")}${s.name_ar && s.name !== s.name_ar ? ` <span class="muted">${esc(s.name_ar)}</span>` : ""}</h2>
+<div class="muted">${esc(s.about ?? "")}</div>
+<div>${s.zone ? `<span class="tag">📍 ${esc(s.zone)}</span>` : ""}${s.claimed ? `<span class="tag ok">Seller on Zad</span>` : `<span class="tag">Spotted by visitors</span>`}</div></div></a>`;
+}
+
+export function homePage(stalls: { s: Seller; photo: string | null }[]) {
+	return layout(
+		"Zad · Liwa Festival stalls",
+		`<div class="card">
+<h1>Ask the festival</h1>
+<p class="muted">Find dates, honey, oud, Sadu, karak and gifts at Liwa International Festival — and buy again from the same family after you go home. Ask in any language.</p>
+<form id="ask"><div class="row"><input name="q" placeholder="e.g. Sukkari dates under 50 dirhams · عسل سدر · Sadu gift" required><button style="flex:0 0 90px">Ask</button></div></form>
+<div id="answer" class="hidden"><p class="answer"></p><div class="hits"></div></div>
+</div>
+
+<div class="card">
+<h2>📸 Add a stall</h2>
+<p class="muted">Snap a stall, its price board or a product. Zad reads the name, products and prices so other visitors can find it, and so you can order again later.</p>
+<form id="spot">
+<input type="file" name="photo" accept="image/*" capture="environment" required>
+<div class="row" style="margin-top:8px"><input name="zone" placeholder="Where? (e.g. Liwa Village souq, farmers' market)"><input name="note" placeholder="Note (optional)"></div>
+<button style="margin-top:8px">Add stall</button></form>
+<p id="spotResult" class="muted"></p>
+</div>
+
+<h2 style="margin-top:20px">Stalls (${stalls.length})</h2>
+${stalls.map((x) => stallCard(x.s, x.photo)).join("") || `<p class="muted">No stalls yet. Be the first to add one.</p>`}
+
+<script>
+document.getElementById('ask').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;
+const r=await fetch('/api/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:e.target.q.value})}).then(r=>r.json()).catch(()=>({answer:'Something went wrong, try again.',stalls:[]}));
+b.disabled=false;const box=document.getElementById('answer');box.classList.remove('hidden');box.querySelector('.answer').textContent=r.answer;box.querySelector('.hits').innerHTML=r.html||''};
+document.getElementById('spot').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;b.textContent='Reading the photo…';
+const fd=new FormData(e.target);const r=await fetch('/api/spot',{method:'POST',body:fd}).then(r=>r.json()).catch(()=>({error:'Upload failed'}));
+b.disabled=false;b.textContent='Add stall';const out=document.getElementById('spotResult');
+if(r.error){out.textContent=r.error;return}out.innerHTML='Added <a href="/s/'+r.slug+'">'+r.name+'</a> with '+r.added+' product(s). Thank you!'};
+</script>`,
+	);
+}
+
+export function stallPage(s: Seller, products: Product[], photos: string[], baseUrl: string) {
+	const live = products.filter((p) => p.status !== "removed");
+	return layout(
+		`${s.name ?? "Stall"} · Zad`,
+		`<div class="card">
+<h1>${esc(s.name ?? s.name_ar ?? "Stall")}</h1>${s.name_ar && s.name !== s.name_ar ? `<div style="font-size:18px">${esc(s.name_ar)}</div>` : ""}
+<p class="muted">${esc(s.about ?? "")}</p>
+<div>${s.zone ? `<span class="tag">📍 ${esc(s.zone)}</span>` : ""}${s.town ? `<span class="tag">🏡 ${esc(s.town)}</span>` : ""}${s.instagram ? `<span class="tag">IG ${esc(s.instagram)}</span>` : ""}${s.claimed ? `<span class="tag ok">Seller on Zad</span>` : `<span class="tag">Spotted by visitors · a Zad host contacts the seller for you</span>`}</div>
+${photos.length ? `<div style="display:flex;gap:8px;overflow:auto;margin-top:10px">${photos.map((p) => `<img src="/media/${esc(p)}" style="height:120px;border-radius:10px">`).join("")}</div>` : ""}
+<div class="row" style="margin-top:10px"><button class="secondary" id="save">★ Save this stall</button><a href="/s/${esc(s.slug)}/qr" style="flex:0 0 auto;align-self:center" class="muted">QR</a></div>
+</div>
+
+<form id="order" class="card">
+<h2>Order${s.claimed ? "" : " (we pass it to the seller)"}</h2>
+${
+	live.length
+		? live
+				.map(
+					(p) => `<div class="product">${p.photo_key ? `<img class="thumb" src="/media/${esc(p.photo_key)}">` : ""}
+<div style="flex:1"><b>${esc(p.name_en ?? p.name_ar)}</b>${p.name_ar && p.name_en ? ` <span class="muted">${esc(p.name_ar)}</span>` : ""}<br>
+<span class="muted">${p.price_aed ? `AED ${p.price_aed}${p.unit ? " / " + esc(p.unit) : ""}` : "Price on request"}${p.status === "sold_out" ? " · sold out" : ""}</span></div>
+<input class="qty" type="number" min="0" max="99" value="0" data-id="${p.id}" ${p.status === "sold_out" ? "disabled" : ""}></div>`,
+				)
+				.join("")
+		: `<p class="muted">No products listed yet.</p>`
+}
+<textarea name="note" rows="2" placeholder="Anything else? e.g. 'the 2 kg Khlas box I bought on 12 Dec'" style="margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><input name="name" placeholder="Your name" required><input name="phone" placeholder="Mobile (05…)" required></div>
+<div class="row" style="margin-top:8px"><select name="emirate" required><option value="">Emirate</option>${["Abu Dhabi", "Al Dhafra", "Al Ain", "Dubai", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"].map((e) => `<option>${e}</option>`).join("")}</select><input name="address" placeholder="Area, building, street" required></div>
+<label class="muted" style="display:block;margin-top:8px"><input type="checkbox" name="consent" style="width:auto"> Tell me when this seller has new harvest or season news (you can stop any time)</label>
+<p class="muted">Delivery by courier on the next Thursday or Sunday run from Al Dhafra, about AED 35. You pay the seller directly (cash on delivery or their payment link). Zad never holds your money.</p>
+<button>Send order</button><p id="orderResult"></p>
+</form>
+<script>
+document.getElementById('save').onclick=async()=>{const r=await fetch('/api/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:zadToken(),slug:${JSON.stringify(s.slug)}})}).then(r=>r.json());setToken(r.token);document.getElementById('save').textContent='★ Saved — find it under My stalls';document.getElementById('meLink').href='/me/'+r.token};
+document.getElementById('order').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button:last-of-type');b.disabled=true;
+const items=[...f.querySelectorAll('.qty')].map(i=>({product_id:+i.dataset.id,qty:+i.value})).filter(i=>i.qty>0);
+const body={token:zadToken(),slug:${JSON.stringify(s.slug)},items,note:f.note.value,name:f.name.value,phone:f.phone.value,emirate:f.emirate.value,address:f.address.value,consent_updates:f.consent.checked};
+const r=await fetch('/api/order',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());b.disabled=false;
+const out=document.getElementById('orderResult');if(r.error){out.textContent=r.error;return}setToken(r.token);out.innerHTML='Order #'+r.orderId+' sent. <a href="'+r.link+'">Track it here</a>.'};
+</script>`,
+	);
+}
+
+const STATUS: Record<string, string> = {
+	pending: "Waiting for the seller to confirm",
+	confirmed: "Confirmed by the seller",
+	booked: "Confirmed · courier booked",
+	shipped: "On the way",
+	delivered: "Delivered",
+	declined: "The seller couldn't take this order",
+};
+
+export function orderPage(o: Order, s: Seller, token: string) {
+	const items = JSON.parse(o.items) as OrderItem[];
+	return layout(
+		`Order #${o.id} · Zad`,
+		`<div class="card"><h1>Order #${o.id}</h1><p><b>${esc(STATUS[o.status] ?? o.status)}</b></p>
+<p class="muted">From <a href="/s/${esc(s.slug)}">${esc(s.name ?? "stall")}</a>${s.town ? ", " + esc(s.town) : ""}</p>
+${items.map((i) => `<div>${i.qty} × ${esc(i.name)}${i.price_aed ? ` · AED ${i.price_aed}` : ""}</div>`).join("")}
+<p>Subtotal AED ${o.subtotal_aed} · delivery about AED ${o.delivery_fee_aed} (${o.fee_payer === "seller" ? "paid by the seller" : "paid by you"})</p>
+${o.pickup_date ? `<p>Courier pickup in Al Dhafra on <b>${esc(o.pickup_date)}</b>, delivered the next day.</p>` : ""}
+<p><a href="/me/${esc(token)}">All my stalls and orders</a></p></div>`,
+	);
+}
+
+export function mePage(token: string, stalls: Seller[], orders: (Order & { slug: string; name: string })[]) {
+	return layout(
+		"My stalls · Zad",
+		`<h1>My stalls</h1><p class="muted">Bookmark this page — it is your private link. Stalls you saved or ordered from stay here after the festival.</p>
+${stalls.map((s) => stallCard(s)).join("") || `<p class="muted">Nothing saved yet. Tap ★ on a stall.</p>`}
+<h2 style="margin-top:20px">Orders</h2>
+${
+	orders
+		.map(
+			(o) => `<div class="card"><a href="/o/${o.id}?t=${esc(token)}">#${o.id}</a> · ${esc(o.name)} · ${esc(STATUS[o.status] ?? o.status)}
+<div class="muted">${(JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</div>
+<form method="post" action="/api/again/${o.id}?t=${esc(token)}"><button class="secondary" style="margin-top:6px">Same again</button></form></div>`,
+		)
+		.join("") || `<p class="muted">No orders yet.</p>`
+}
+<script>setToken(${JSON.stringify(token)})</script>`,
+	);
+}
+
+export function consolePage(key: string, data: { orders: any[]; messages: any[]; stats: any }) {
+	return layout(
+		"Zad console",
+		`<h1>Operator console</h1>
+<div class="card"><b>Pilot numbers</b><pre style="white-space:pre-wrap">${esc(JSON.stringify(data.stats, null, 2))}</pre></div>
+<div class="card"><h2>Seller dump (test without WhatsApp)</h2>
+<form id="sim"><input name="phone" placeholder="Seller phone, e.g. 9715xxxxxxxx" required>
+<textarea name="text" rows="2" placeholder="Text the seller sent" style="margin-top:6px"></textarea>
+<input type="file" name="file" accept="image/*,audio/*" style="margin-top:6px"><button style="margin-top:6px">Send as seller</button></form>
+<pre id="simOut" style="white-space:pre-wrap"></pre></div>
+<div class="card"><h2>Orders</h2>${data.orders
+			.map(
+				(o) => `<div class="product"><div style="flex:1">#${o.id} · ${esc(o.stall)} · ${esc(o.status)}${o.seller_phone ? "" : " · <b>host must call seller</b>"}<br><span class="muted">${esc(o.items)}</span></div>
+${o.status === "pending" ? `<form method="post" action="/console/confirm/${o.id}?key=${esc(key)}" style="flex:0 0 110px"><button>Confirm</button></form>` : ""}</div>`,
+			)
+			.join("") || "<p class='muted'>None</p>"}</div>
+<div class="card"><h2>Seller messages</h2>${data.messages.map((m) => `<div class="muted">${esc(m.created_at)} · ${esc(m.direction)} · seller ${esc(m.seller_id)}: ${esc(m.body)}</div>`).join("")}</div>
+<script>document.getElementById('sim').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);document.getElementById('simOut').textContent='…';
+const r=await fetch('/console/simulate?key=${encodeURIComponent(key)}',{method:'POST',body:fd}).then(r=>r.json());document.getElementById('simOut').textContent=(r.replies||[r.error]).join('\\n\\n')}</script>`,
+	);
+}

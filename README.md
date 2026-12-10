@@ -47,20 +47,33 @@
 - Second carrier and city leg: Aramex or Emirates Post as fallback; Careem's delivery API for same-day last mile inside Abu Dhabi and Dubai once parcels reach a city hub.
 - Payment goes from buyer to seller directly (payment link or cash on delivery). Zad never holds the money.
 
+## Live pilot
+
+**https://zad.madiyan.workers.dev**: ask the festival, add a stall by photo, save stalls, order, and order the same again.
+
+## How sellers take part (they barely have to)
+
+Sellers are busy and will not use an app. Zad works at every level of effort:
+
+| Seller effort | What happens |
+|---|---|
+| **None** | Visitors photograph the stall or its price board. Zad reads the name, products, prices, phone and Instagram and lists the stall as "spotted by visitors". Orders reach the seller through a Zad host who calls them. |
+| **Forwards text or screenshots** | Any WhatsApp text, voice note, Instagram screenshot or price list sent to Zad becomes their catalogue. If their number was on a visitor's photo, the stall is linked to them automatically. |
+| **Replies to an order** | One word is enough: "تمام", "ok" or 👍 confirms; "لا" declines. Zad books the pickup and tells them the day. |
+
 ## 4. Built on Cloudflare and Workers AI
 
 | Job | Technology |
 |---|---|
 | Arabic and multilingual voice notes → text | Workers AI · Whisper |
-| Product photo → listing | Workers AI · Llama 3.2 Vision |
-| Seller and buyer agent: catalogue edits, questions, orders, translation | Workers AI · Llama 3.3 70B / Qwen via AI Gateway |
-| Search across all sellers | Workers AI embeddings + Vectorize |
+| Stall photo, price board or screenshot → stall and product listings | Workers AI · Llama 4 Scout (Mistral Small 3.1 and Llama 3.2 Vision as fallbacks) |
+| Seller agent (catalogue and order actions) and visitor search, in any language | Workers AI · Llama 3.3 70B |
+| Search across all stalls ("Ask the festival") | Llama 3.3 over the stall index; Vectorize once the index grows |
 | Voice replies to sellers | Workers AI text-to-speech |
-| One stateful agent per seller and per buyer | Durable Objects (Cloudflare Agents SDK) |
 | Orders, reorder cycles, analytics | D1 |
-| Photos and voice notes | R2 |
+| Photos | Workers KV |
 | Seller channel | WhatsApp Cloud API |
-| Buyer channel | Web shop + chat (no install), WhatsApp next |
+| Visitor channel | Web page, no install: ask, add a stall by photo, save, order, "same again" |
 | Courier booking and tracking | Quiqup API, Aramex / Emirates Post as fallback |
 
 Running cost per seller is close to zero, which is what lets Zad keep running after the hackathon.

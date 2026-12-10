@@ -10,7 +10,7 @@ export default defineConfig({
 		env: {
 			AI: bindings.ai(),
 			DB: bindings.d1({ name: "zad" }),
-			MEDIA: bindings.r2({ name: "zad-media" }),
+			MEDIA: bindings.kv(),
 			// WhatsApp Cloud API (seller channel)
 			WA_TOKEN: bindings.secret(),
 			WA_PHONE_NUMBER_ID: bindings.secret(),

@@ -3,7 +3,8 @@ import { env } from "cloudflare:workers";
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export function whatsappConfigured(): boolean {
-	return Boolean(env.WA_TOKEN && env.WA_PHONE_NUMBER_ID);
+	const set = (v?: string) => Boolean(v && v !== "none");
+	return set(env.WA_TOKEN) && set(env.WA_PHONE_NUMBER_ID);
 }
 
 /** Sends a text message. Returns false (and never throws) when WhatsApp is not set up or refuses. */

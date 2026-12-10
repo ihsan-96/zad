@@ -1,0 +1,270 @@
+import { env } from "cloudflare:workers";
+import qrcode from "qrcode-generator";
+import { db, ensureSchema, logEvent, sellerBySlug, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
+import { consolePage, esc, homePage, layout, mePage, orderPage, stallCard, stallPage } from "./pages.ts";
+import { confirmOrder, handleSellerMessage, lastAgentOutput } from "./seller.ts";
+import { lastReaderError } from "./vision.ts";
+import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
+import { downloadMedia, parseWebhook, sendText } from "./whatsapp.ts";
+
+const html = (body: string, status = 200) =>
+	new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+const json = (data: unknown, status = 200) =>
+	new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+const MAX_UPLOAD = 8 * 1024 * 1024; // KV values can be up to 25 MB
+
+function isAdmin(url: URL) {
+	return Boolean(env.ADMIN_KEY) && url.searchParams.get("key") === env.ADMIN_KEY;
+}
+
+async function firstPhoto(sellerId: number): Promise<string | null> {
+	const p = await db()
+		.prepare("SELECT photo_key FROM products WHERE seller_id = ? AND photo_key IS NOT NULL ORDER BY id LIMIT 1")
+		.bind(sellerId)
+		.first<{ photo_key: string }>();
+	if (p) return p.photo_key;
+	const e = await db()
+		.prepare("SELECT json_extract(data, '$.photo') AS k FROM events WHERE kind = 'spot' AND seller_id = ? ORDER BY id LIMIT 1")
+		.bind(sellerId)
+		.first<{ k: string | null }>();
+	return e?.k ?? null;
+}
+
+async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
+	const url = new URL(req.url);
+	const base = url.origin;
+	const path = url.pathname;
+	const m = (re: RegExp) => path.match(re);
+
+	// ---- WhatsApp webhook (seller channel) ----
+	if (path === "/wa/webhook" && req.method === "GET") {
+		const ok =
+			url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env.WA_VERIFY_TOKEN;
+		return ok ? new Response(url.searchParams.get("hub.challenge") ?? "") : new Response("forbidden", { status: 403 });
+	}
+	if (path === "/wa/webhook" && req.method === "POST") {
+		const payload = await req.json().catch(() => null);
+		const msgs = parseWebhook(payload);
+		// Reply after acknowledging, so WhatsApp does not retry.
+		ctx.waitUntil(
+			(async () => {
+				for (const msg of msgs) {
+					try {
+						let audio: ArrayBuffer | undefined, image: ArrayBuffer | undefined, imageMime: string | undefined;
+						if (msg.mediaId && msg.kind === "audio") audio = (await downloadMedia(msg.mediaId)).bytes;
+						if (msg.mediaId && msg.kind === "image") {
+							const d = await downloadMedia(msg.mediaId);
+							image = d.bytes;
+							imageMime = d.mime;
+						}
+						const replies = await handleSellerMessage(
+							{ phone: msg.from, kind: msg.kind, text: msg.text, audio, image, imageMime, caption: msg.caption },
+							base,
+						);
+						for (const r of replies) await sendText(msg.from, r);
+					} catch (e) {
+						console.error("seller message failed", e);
+						await sendText(msg.from, "عذراً، صار خطأ. حاول مرة ثانية بعد شوي.");
+					}
+				}
+			})(),
+		);
+		return new Response("ok");
+	}
+
+	// ---- Visitor pages ----
+	if (path === "/" && req.method === "GET") {
+		const stalls = (
+			await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') ORDER BY claimed DESC, id DESC LIMIT 200").all<Seller>()
+		).results;
+		const withPhotos = await Promise.all(stalls.map(async (s) => ({ s, photo: await firstPhoto(s.id) })));
+		return html(homePage(withPhotos));
+	}
+
+	if (path === "/api/ask" && req.method === "POST") {
+		const { q } = (await req.json().catch(() => ({}))) as { q?: string };
+		if (!q?.trim()) return json({ error: "Ask something" }, 400);
+		const r = await ask(q);
+		const cards = await Promise.all(r.stalls.map(async (s) => stallCard(s, await firstPhoto(s.id))));
+		return json({ answer: r.answer, html: cards.join("") });
+	}
+
+	if (path === "/api/spot" && req.method === "POST") {
+		const fd = await req.formData();
+		const file = fd.get("photo") as unknown as File | null;
+		if (!file || typeof file === "string" || !file.size) return json({ error: "Add a photo" }, 400);
+		if (file.size > MAX_UPLOAD) return json({ error: "Photo is too large (max 8 MB)" }, 400);
+		const r = await spot(await file.arrayBuffer(), file.type || "image/jpeg", String(fd.get("note") ?? "") || undefined, String(fd.get("zone") ?? "") || undefined);
+		return json({ slug: r.stall.slug, name: r.stall.name, added: r.added, ...(isAdmin(url) ? { read: r.read, readerError: lastReaderError.value } : {}) });
+	}
+
+	let mm = m(/^\/s\/([\w-]+)\/qr$/);
+	if (mm) {
+		const s = await sellerBySlug(mm[1]);
+		if (!s) return html(layout("Not found", "<p>Stall not found.</p>"), 404);
+		const qr = qrcode(0, "M");
+		qr.addData(`${base}/s/${s.slug}`);
+		qr.make();
+		return html(
+			layout(
+				`QR · ${s.name}`,
+				`<div class="card" style="text-align:center"><h1>${esc(s.name)}</h1>${s.name_ar ? `<div style="font-size:20px">${esc(s.name_ar)}</div>` : ""}
+<div style="max-width:320px;margin:16px auto">${qr.createSvgTag({ scalable: true, margin: 2 })}</div>
+<p><b>Scan to buy again after the festival</b><br>امسح الرمز لتطلب منّا بعد المهرجان</p><p class="muted">${esc(base)}/s/${esc(s.slug)}</p></div>`,
+			),
+		);
+	}
+
+	mm = m(/^\/s\/([\w-]+)$/);
+	if (mm) {
+		const s = await sellerBySlug(mm[1]);
+		if (!s) return html(layout("Not found", "<p>Stall not found.</p>"), 404);
+		const products = (
+			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(s.id).all<Product>()
+		).results;
+		const photos = (
+			await db().prepare("SELECT json_extract(data, '$.photo') AS k FROM events WHERE kind = 'spot' AND seller_id = ? ORDER BY id DESC LIMIT 6").bind(s.id).all<{ k: string }>()
+		).results
+			.map((r) => r.k)
+			.filter(Boolean);
+		ctx.waitUntil(logEvent("stall_view", {}, s.id));
+		return html(stallPage(s, products, photos, base));
+	}
+
+	if (path.startsWith("/media/")) {
+		const key = decodeURIComponent(path.slice("/media/".length));
+		if (!/^(products|spots)\//.test(key)) return new Response("not found", { status: 404 });
+		const obj = await env.MEDIA.getWithMetadata<{ contentType?: string }>(key, "arrayBuffer");
+		if (!obj.value) return new Response("not found", { status: 404 });
+		return new Response(obj.value, {
+			headers: { "content-type": obj.metadata?.contentType ?? "image/jpeg", "cache-control": "public, max-age=86400" },
+		});
+	}
+
+	if (path === "/api/save" && req.method === "POST") {
+		const { token, slug } = (await req.json().catch(() => ({}))) as { token?: string; slug?: string };
+		if (!slug) return json({ error: "No stall" }, 400);
+		const r = await saveStall(token ?? null, slug);
+		return json({ token: r.buyer.token, saved: r.saved });
+	}
+
+	if (path === "/api/order" && req.method === "POST") {
+		try {
+			const body = await req.json();
+			const r = await placeOrder(body as any, base);
+			return json({ orderId: r.orderId, token: r.buyer.token, link: r.link });
+		} catch (e) {
+			return json({ error: (e as Error).message }, 400);
+		}
+	}
+
+	mm = m(/^\/api\/again\/(\d+)$/);
+	if (mm && req.method === "POST") {
+		const token = url.searchParams.get("t");
+		const buyer = token ? await getOrCreateBuyer(token) : null;
+		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer?.id ?? -1).first<Order>();
+		const s = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
+		if (!o || !s || !buyer) return html(layout("Not found", "<p>Order not found.</p>"), 404);
+		const items = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id > 0).map((i) => ({ product_id: i.product_id, qty: i.qty }));
+		const note = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id === 0).map((i) => i.name.replace(/^ملاحظة: /, "")).join(" ");
+		const r = await placeOrder(
+			{ token, slug: s.slug!, items, note: note || undefined, name: buyer.name ?? "", phone: buyer.phone ?? "", emirate: buyer.emirate ?? "", address: buyer.address ?? "", consent_updates: Boolean(buyer.consent_updates) },
+			base,
+		);
+		await logEvent("reorder", { from_order: o.id, order_id: r.orderId }, s.id, buyer.id);
+		return Response.redirect(r.link, 303);
+	}
+
+	mm = m(/^\/o\/(\d+)$/);
+	if (mm) {
+		const token = url.searchParams.get("t") ?? "";
+		const o = await db()
+			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND b.token = ?")
+			.bind(Number(mm[1]), token)
+			.first<Order>();
+		if (!o) return html(layout("Not found", "<p>Order not found.</p>"), 404);
+		const s = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;
+		return html(orderPage(o, s, token));
+	}
+
+	mm = m(/^\/me(?:\/([\w]+))?$/);
+	if (mm) {
+		const token = mm[1] && mm[1] !== "new" ? mm[1] : null;
+		const buyer = await getOrCreateBuyer(token);
+		const stalls = await savedStalls(buyer.id);
+		const orders = (
+			await db()
+				.prepare("SELECT o.*, s.slug AS slug, s.name AS name FROM orders o JOIN sellers s ON s.id = o.seller_id WHERE o.buyer_id = ? ORDER BY o.id DESC")
+				.bind(buyer.id)
+				.all<Order & { slug: string; name: string }>()
+		).results;
+		return html(mePage(buyer.token, stalls, orders));
+	}
+
+	// ---- Operator console (Zad host) ----
+	if (path === "/console") {
+		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
+		const orders = (
+			await db()
+				.prepare("SELECT o.id, o.status, o.items, s.name AS stall, s.phone AS seller_phone FROM orders o JOIN sellers s ON s.id = o.seller_id ORDER BY o.id DESC LIMIT 50")
+				.all<any>()
+		).results.map((o) => ({ ...o, items: (JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${i.name}`).join(", ") }));
+		const messages = (await db().prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 40").all<any>()).results;
+		const stats = (
+			await db().prepare("SELECT kind, COUNT(*) AS n FROM events GROUP BY kind ORDER BY n DESC").all<{ kind: string; n: number }>()
+		).results.reduce((a: Record<string, number>, r) => ((a[r.kind] = r.n), a), {});
+		const money = await db()
+			.prepare("SELECT COUNT(*) AS orders, COALESCE(SUM(subtotal_aed),0) AS aed FROM orders WHERE status IN ('confirmed','booked','shipped','delivered')")
+			.first<{ orders: number; aed: number }>();
+		return html(consolePage(url.searchParams.get("key")!, { orders, messages, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }));
+	}
+
+	mm = m(/^\/console\/confirm\/(\d+)$/);
+	if (mm && req.method === "POST") {
+		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
+		const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(Number(mm[1])).first<Order>();
+		if (o) {
+			await confirmOrder(o.seller_id, o.id, base);
+			await logEvent("host_confirmed", { order_id: o.id }, o.seller_id, o.buyer_id);
+		}
+		return Response.redirect(`${base}/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+	}
+
+	if (path === "/console/simulate" && req.method === "POST") {
+		if (!isAdmin(url)) return json({ error: "forbidden" }, 403);
+		const fd = await req.formData();
+		const phone = String(fd.get("phone") ?? "").replace(/\D/g, "");
+		if (!phone) return json({ error: "phone needed" }, 400);
+		const file = fd.get("file") as unknown as File | null;
+		const hasFile = file && typeof file !== "string" && file.size > 0;
+		const isAudio = hasFile && file!.type.startsWith("audio/");
+		const replies = await handleSellerMessage(
+			{
+				phone,
+				kind: hasFile ? (isAudio ? "audio" : "image") : "text",
+				text: String(fd.get("text") ?? ""),
+				audio: isAudio ? await file!.arrayBuffer() : undefined,
+				image: hasFile && !isAudio ? await file!.arrayBuffer() : undefined,
+				imageMime: hasFile && !isAudio ? file!.type : undefined,
+				caption: hasFile ? String(fd.get("text") ?? "") || undefined : undefined,
+			},
+			base,
+		);
+		return json({ replies, agent: lastAgentOutput.value });
+	}
+
+	if (path === "/health") return json({ ok: true });
+	return html(layout("Not found", "<p>Page not found. <a href='/'>Home</a></p>"), 404);
+}
+
+export default {
+	async fetch(req, _env, ctx) {
+		await ensureSchema();
+		try {
+			return await route(req, ctx);
+		} catch (e) {
+			console.error(e);
+			return json({ error: "Something went wrong", detail: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
+		}
+	},
+} satisfies ExportedHandler;

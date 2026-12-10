@@ -41,7 +41,7 @@ export async function runSummary(pickupDate: string) {
  * reference and the operator books by hand; the order flow is identical either way.
  */
 export async function bookCourier(orderId: number): Promise<{ ref: string; mode: "api" | "manual" }> {
-	if (!env.QUIQUP_API_KEY) return { ref: `MANUAL-${orderId}`, mode: "manual" };
+	if (!env.QUIQUP_API_KEY || env.QUIQUP_API_KEY === "none") return { ref: `MANUAL-${orderId}`, mode: "manual" };
 	// Quiqup integration is enabled once the account and API key are confirmed.
 	return { ref: `PENDING-API-${orderId}`, mode: "api" };
 }

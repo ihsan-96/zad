@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
-import { agentJson, describeProduct, transcribe } from "./ai.ts";
+import { agentJson, transcribe } from "./ai.ts";
+import { extractStall } from "./vision.ts";
 import {
 	db,
 	logEvent,
@@ -75,8 +76,12 @@ const ACTION_SCHEMA = {
 
 async function getOrCreateSeller(phone: string): Promise<Seller> {
 	let s = await sellerByPhone(phone);
+	if (s && !s.claimed) {
+		await db().prepare("UPDATE sellers SET claimed = 1 WHERE id = ?").bind(s.id).run();
+		await logEvent("seller_claimed", {}, s.id);
+	}
 	if (!s) {
-		await db().prepare("INSERT INTO sellers (phone) VALUES (?)").bind(phone).run();
+		await db().prepare("INSERT INTO sellers (phone, claimed) VALUES (?, 1)").bind(phone).run();
 		s = (await sellerByPhone(phone))!;
 		await logEvent("seller_joined", {}, s.id);
 	}
@@ -124,12 +129,18 @@ Your job: turn what the seller says into catalogue and order actions, then reply
 Rules:
 - Reply in the language the seller used (Gulf Arabic by default). Short, warm, plain. No emojis beyond one at most.
 - Only act on what the seller clearly said. Never invent prices, stock or products. If the price or unit of a product is missing, ask for it.
-- New shop: if the shop has no name or town, ask for them (set_shop). Give name_en as an English transliteration of the shop name.
+- Sellers are busy and may only forward text or screenshots. Never demand answers; ask at most one short question, only if something essential (like a price) is missing.
+- If the shop has no name, use the name the seller mentions or ask once (set_shop). Give name_en as an English transliteration.
 - upsert_product: use product_id to update an existing or draft product; leave it null to add a new one. Prices are in AED per unit (e.g. per kg, per box, per jar, per piece). Always fill both name_ar and name_en.
 - set_stock with stock 0 means sold out.
-- confirm_order / decline_order only for orders listed as waiting, and only when the seller clearly accepts or refuses that order (if several are waiting and the seller is ambiguous, ask which).
+- confirm_order / decline_order (with order_id) only for orders listed as waiting. Example: one order #4 waiting and the seller says "ok send it" → {"actions":[{"type":"confirm_order","order_id":4}],"reply":"..."}.
+- Only, and only when the seller clearly accepts or refuses that order (if several are waiting and the seller is ambiguous, ask which).
 - If the seller asks what to do, explain: send products by voice or photo with price, and confirm orders when they arrive.
-Return JSON: {"actions": [...], "reply": "..."}.`;
+Return only JSON, no other text. Example: the seller says "the shop is Bait Al Tamr in Mezaira'a, Khlas 35 a kilo, I have 20 kilos" →
+{"actions":[{"type":"set_shop","name":"بيت التمر","name_en":"Bait Al Tamr","town":"Mezaira'a"},{"type":"upsert_product","product_id":null,"name_ar":"تمر خلاص","name_en":"Khlas dates","unit":"kg","price_aed":35,"stock":20}],"reply":"تمام، سجلت خلاص 35 درهم للكيلو (20 كيلو)."}
+Include one action for every product, price, stock change or order decision in the message.`;
+
+export const lastAgentOutput: { value: unknown } = { value: null };
 
 export async function handleSellerMessage(input: SellerInput, baseUrl: string): Promise<string[]> {
 	const seller = await getOrCreateSeller(input.phone);
@@ -146,16 +157,27 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 
 	if (input.kind === "image" && input.image) {
 		const key = `products/${seller.id}/${Date.now()}`;
-		await env.MEDIA.put(key, input.image, { httpMetadata: { contentType: input.imageMime ?? "image/jpeg" } });
-		const d = await describeProduct(input.image, input.caption);
-		const r = await db()
-			.prepare(
-				"INSERT INTO products (seller_id, name_ar, name_en, description, photo_key, status) VALUES (?, ?, ?, ?, ?, 'draft') RETURNING id",
-			)
-			.bind(seller.id, d.name_ar, d.name_en, d.description, key)
-			.first<{ id: number }>();
-		await logEvent("photo_listing", { product_id: r?.id }, seller.id);
-		draftNote = `The seller just sent a photo. A draft product #${r?.id} was created from it: ${d.name_ar} / ${d.name_en} — ${d.description}. It goes live once it has a price and unit.`;
+		await env.MEDIA.put(key, input.image, { metadata: { contentType: input.imageMime ?? "image/jpeg" } });
+		const x = await extractStall(input.image, input.imageMime ?? "image/jpeg", input.caption);
+		if (!seller.name && (x.stall_name || x.stall_name_ar)) {
+			await db()
+				.prepare("UPDATE sellers SET name = ?, name_ar = ?, about = COALESCE(about, ?), instagram = COALESCE(instagram, ?), slug = COALESCE(slug, ?) WHERE id = ?")
+				.bind(x.stall_name ?? x.stall_name_ar, x.stall_name_ar, x.about, x.instagram, `${slugify(x.stall_name ?? "shop")}-${seller.id}`, seller.id)
+				.run();
+		}
+		const added: string[] = [];
+		for (const [i, p] of x.products.entries()) {
+			const status = p.price_aed && p.unit ? "live" : "draft";
+			await db()
+				.prepare("INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, description, photo_key, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+				.bind(seller.id, p.name_ar, p.name_en, p.unit, p.price_aed, p.description, x.products.length === 1 || i === 0 ? key : null, status)
+				.run();
+			added.push(`${p.name_ar ?? p.name_en}${p.price_aed ? ` · ${p.price_aed} درهم` : ""}`);
+		}
+		await logEvent("image_dump", { products: x.products.length }, seller.id);
+		draftNote = added.length
+			? `The seller just sent an image (photo or screenshot). These products were read from it and added (draft if price or unit missing): ${added.join("; ")}.`
+			: "The seller sent an image but no product could be read from it.";
 		text = input.caption?.trim() ?? "";
 	}
 
@@ -168,6 +190,21 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 
 	const products = await productsFor(seller.id, true);
 	const orders = await pendingOrders(seller.id);
+
+	// Most sellers answer an order with one word. Handle that without the model.
+	const yes = /^(تمام|اوكي|أوكي|ok|okay|yes|نعم|ايوا|ايوه|زين|مؤكد|موافق|تم|👍|✅)[\s.!،]*$/i;
+	const no = /^(لا|no|ما عندي|خلص|مافي|ما في|❌)[\s.!،]*$/i;
+	if (input.kind === "text" && orders.length === 1 && (yes.test(text) || no.test(text))) {
+		const o = orders[0];
+		const reply = yes.test(text)
+			? ((await confirmOrder(seller.id, o.id, baseUrl)) ?? "تم.")
+			: (await db().prepare("UPDATE orders SET status = 'declined', updated_at = datetime('now') WHERE id = ?").bind(o.id).run(),
+				await logEvent("order_declined", { order_id: o.id }, seller.id, o.buyer_id),
+				`تمام، اعتذرنا للزبون عن الطلب #${o.id}.`);
+		lastAgentOutput.value = { shortcut: yes.test(text) ? "confirm" : "decline", order_id: o.id };
+		await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(seller.id, reply).run();
+		return [reply];
+	}
 	const result = await agentJson<{ actions: Action[]; reply: string }>(
 		[
 			{ role: "system", content: SYSTEM },
@@ -181,6 +218,7 @@ Seller's message${input.kind === "audio" ? " (transcribed from a voice note)" : 
 		],
 		ACTION_SCHEMA,
 	);
+	lastAgentOutput.value = result;
 
 	const notes: string[] = [];
 	for (const a of result.actions ?? []) {
@@ -307,7 +345,7 @@ export async function confirmOrder(sellerId: number, orderId: number, baseUrl: s
 
 async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | null> {
 	const s = await sellerById(sellerId);
-	if (!s || s.status === "live" || !s.name || !s.town || !s.slug) return null;
+	if (!s || s.status === "live" || !s.name || !s.slug) return null;
 	const live = await db()
 		.prepare("SELECT COUNT(*) AS n FROM products WHERE seller_id = ? AND status = 'live'")
 		.bind(sellerId)
