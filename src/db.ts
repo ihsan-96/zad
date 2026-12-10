@@ -1,0 +1,192 @@
+import { env } from "cloudflare:workers";
+
+const SCHEMA = [
+	`CREATE TABLE IF NOT EXISTS sellers (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		phone TEXT UNIQUE NOT NULL,
+		slug TEXT UNIQUE,
+		name TEXT,
+		town TEXT,
+		about TEXT,
+		lang TEXT DEFAULT 'ar',
+		fee_payer TEXT DEFAULT 'buyer',
+		status TEXT DEFAULT 'onboarding',
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+	`CREATE TABLE IF NOT EXISTS products (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		seller_id INTEGER NOT NULL,
+		name_ar TEXT,
+		name_en TEXT,
+		description TEXT,
+		unit TEXT,
+		price_aed REAL,
+		stock REAL,
+		photo_key TEXT,
+		status TEXT DEFAULT 'live',
+		updated_at TEXT DEFAULT (datetime('now'))
+	)`,
+	`CREATE TABLE IF NOT EXISTS buyers (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		token TEXT UNIQUE NOT NULL,
+		name TEXT,
+		phone TEXT,
+		emirate TEXT,
+		address TEXT,
+		lang TEXT,
+		consent_updates INTEGER DEFAULT 0,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+	`CREATE TABLE IF NOT EXISTS orders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		seller_id INTEGER NOT NULL,
+		buyer_id INTEGER NOT NULL,
+		items TEXT NOT NULL,
+		subtotal_aed REAL NOT NULL,
+		delivery_fee_aed REAL NOT NULL,
+		fee_payer TEXT NOT NULL,
+		pickup_date TEXT,
+		status TEXT DEFAULT 'pending',
+		courier_ref TEXT,
+		source TEXT,
+		created_at TEXT DEFAULT (datetime('now')),
+		updated_at TEXT DEFAULT (datetime('now'))
+	)`,
+	`CREATE TABLE IF NOT EXISTS messages (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		seller_id INTEGER,
+		direction TEXT,
+		kind TEXT,
+		body TEXT,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+	`CREATE TABLE IF NOT EXISTS events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		kind TEXT NOT NULL,
+		seller_id INTEGER,
+		buyer_id INTEGER,
+		data TEXT,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+];
+
+let ready: Promise<void> | null = null;
+
+export function db(): D1Database {
+	return env.DB;
+}
+
+/** Creates tables on first use, so no migration step is needed to deploy. */
+export async function ensureSchema(): Promise<void> {
+	if (!ready) {
+		ready = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => undefined);
+	}
+	return ready;
+}
+
+export interface Seller {
+	id: number;
+	phone: string;
+	slug: string | null;
+	name: string | null;
+	town: string | null;
+	about: string | null;
+	lang: string;
+	fee_payer: string;
+	status: string;
+}
+
+export interface Product {
+	id: number;
+	seller_id: number;
+	name_ar: string | null;
+	name_en: string | null;
+	description: string | null;
+	unit: string | null;
+	price_aed: number | null;
+	stock: number | null;
+	photo_key: string | null;
+	status: string;
+}
+
+export interface OrderItem {
+	product_id: number;
+	name: string;
+	qty: number;
+	unit: string | null;
+	price_aed: number;
+}
+
+export interface Order {
+	id: number;
+	seller_id: number;
+	buyer_id: number;
+	items: string;
+	subtotal_aed: number;
+	delivery_fee_aed: number;
+	fee_payer: string;
+	pickup_date: string | null;
+	status: string;
+	courier_ref: string | null;
+	created_at: string;
+}
+
+export interface Buyer {
+	id: number;
+	token: string;
+	name: string | null;
+	phone: string | null;
+	emirate: string | null;
+	address: string | null;
+	lang: string | null;
+	consent_updates: number;
+}
+
+export async function sellerByPhone(phone: string) {
+	return db().prepare("SELECT * FROM sellers WHERE phone = ?").bind(phone).first<Seller>();
+}
+
+export async function sellerBySlug(slug: string) {
+	return db().prepare("SELECT * FROM sellers WHERE slug = ?").bind(slug).first<Seller>();
+}
+
+export async function sellerById(id: number) {
+	return db().prepare("SELECT * FROM sellers WHERE id = ?").bind(id).first<Seller>();
+}
+
+export async function liveSellers() {
+	const r = await db().prepare("SELECT * FROM sellers WHERE status = 'live' ORDER BY id").all<Seller>();
+	return r.results;
+}
+
+export async function productsFor(sellerId: number, includeDrafts = false) {
+	const r = await db()
+		.prepare(
+			`SELECT * FROM products WHERE seller_id = ? AND status ${includeDrafts ? "IN ('live','draft','sold_out')" : "IN ('live','sold_out')"} ORDER BY id`,
+		)
+		.bind(sellerId)
+		.all<Product>();
+	return r.results;
+}
+
+export async function logEvent(kind: string, data: Record<string, unknown> = {}, sellerId?: number, buyerId?: number) {
+	await db()
+		.prepare("INSERT INTO events (kind, seller_id, buyer_id, data) VALUES (?, ?, ?, ?)")
+		.bind(kind, sellerId ?? null, buyerId ?? null, JSON.stringify(data))
+		.run();
+}
+
+export function slugify(s: string): string {
+	const base = s
+		.toLowerCase()
+		.normalize("NFKD")
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+	return base || "shop";
+}
+
+export function randomToken(bytes = 12): string {
+	const a = new Uint8Array(bytes);
+	crypto.getRandomValues(a);
+	return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}

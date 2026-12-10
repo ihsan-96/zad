@@ -1,0 +1,321 @@
+import { env } from "cloudflare:workers";
+import { agentJson, describeProduct, transcribe } from "./ai.ts";
+import {
+	db,
+	logEvent,
+	productsFor,
+	sellerById,
+	sellerByPhone,
+	slugify,
+	type Order,
+	type OrderItem,
+	type Product,
+	type Seller,
+} from "./db.ts";
+import { bookCourier, nextPickupDate, runSummary } from "./delivery.ts";
+
+export interface SellerInput {
+	phone: string;
+	kind: "text" | "audio" | "image" | "other";
+	text?: string;
+	audio?: ArrayBuffer;
+	image?: ArrayBuffer;
+	imageMime?: string;
+	caption?: string;
+}
+
+interface Action {
+	type: "set_shop" | "upsert_product" | "set_stock" | "remove_product" | "confirm_order" | "decline_order";
+	product_id?: number | null;
+	order_id?: number | null;
+	name?: string | null;
+	name_en?: string | null;
+	town?: string | null;
+	about?: string | null;
+	name_ar?: string | null;
+	unit?: string | null;
+	price_aed?: number | null;
+	stock?: number | null;
+	description?: string | null;
+	reason?: string | null;
+}
+
+const ACTION_SCHEMA = {
+	type: "object",
+	properties: {
+		actions: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					type: {
+						type: "string",
+						enum: ["set_shop", "upsert_product", "set_stock", "remove_product", "confirm_order", "decline_order"],
+					},
+					product_id: { type: ["integer", "null"] },
+					order_id: { type: ["integer", "null"] },
+					name: { type: ["string", "null"] },
+					name_en: { type: ["string", "null"] },
+					town: { type: ["string", "null"] },
+					about: { type: ["string", "null"] },
+					name_ar: { type: ["string", "null"] },
+					unit: { type: ["string", "null"] },
+					price_aed: { type: ["number", "null"] },
+					stock: { type: ["number", "null"] },
+					description: { type: ["string", "null"] },
+					reason: { type: ["string", "null"] },
+				},
+				required: ["type"],
+			},
+		},
+		reply: { type: "string" },
+	},
+	required: ["actions", "reply"],
+};
+
+async function getOrCreateSeller(phone: string): Promise<Seller> {
+	let s = await sellerByPhone(phone);
+	if (!s) {
+		await db().prepare("INSERT INTO sellers (phone) VALUES (?)").bind(phone).run();
+		s = (await sellerByPhone(phone))!;
+		await logEvent("seller_joined", {}, s.id);
+	}
+	return s;
+}
+
+async function pendingOrders(sellerId: number) {
+	const r = await db()
+		.prepare(
+			`SELECT o.*, b.emirate AS emirate FROM orders o JOIN buyers b ON b.id = o.buyer_id
+			 WHERE o.seller_id = ? AND o.status = 'pending' ORDER BY o.id`,
+		)
+		.bind(sellerId)
+		.all<Order & { emirate: string }>();
+	return r.results;
+}
+
+function describeState(s: Seller, products: Product[], orders: (Order & { emirate: string })[]): string {
+	const prod = products.length
+		? products
+				.map(
+					(p) =>
+						`#${p.id} [${p.status}] ${p.name_ar ?? ""} / ${p.name_en ?? ""} · unit: ${p.unit ?? "?"} · price: ${p.price_aed ?? "?"} AED · stock: ${p.stock ?? "?"}${p.photo_key ? " · has photo" : ""}`,
+				)
+				.join("\n")
+		: "(no products yet)";
+	const ord = orders.length
+		? orders
+				.map((o) => {
+					const items = (JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${i.name}`).join(", ");
+					return `Order #${o.id}: ${items} · ${o.subtotal_aed} AED · to ${o.emirate}`;
+				})
+				.join("\n")
+		: "(none)";
+	return `Shop: ${s.name ?? "(no name yet)"} · town: ${s.town ?? "(unknown)"} · status: ${s.status}
+Products:
+${prod}
+Orders waiting for the seller's confirmation:
+${ord}`;
+}
+
+const SYSTEM = `You are Zad, the shop assistant of a small seller in Al Dhafra (Liwa, Mezaira'a, Madinat Zayed, Ghayathi, Ruwais...). The seller talks to you on WhatsApp, usually by voice note in Gulf Arabic. Visitors who met the seller at Liwa Festival buy from the seller's Zad shop after they go home.
+
+Your job: turn what the seller says into catalogue and order actions, then reply briefly.
+Rules:
+- Reply in the language the seller used (Gulf Arabic by default). Short, warm, plain. No emojis beyond one at most.
+- Only act on what the seller clearly said. Never invent prices, stock or products. If the price or unit of a product is missing, ask for it.
+- New shop: if the shop has no name or town, ask for them (set_shop). Give name_en as an English transliteration of the shop name.
+- upsert_product: use product_id to update an existing or draft product; leave it null to add a new one. Prices are in AED per unit (e.g. per kg, per box, per jar, per piece). Always fill both name_ar and name_en.
+- set_stock with stock 0 means sold out.
+- confirm_order / decline_order only for orders listed as waiting, and only when the seller clearly accepts or refuses that order (if several are waiting and the seller is ambiguous, ask which).
+- If the seller asks what to do, explain: send products by voice or photo with price, and confirm orders when they arrive.
+Return JSON: {"actions": [...], "reply": "..."}.`;
+
+export async function handleSellerMessage(input: SellerInput, baseUrl: string): Promise<string[]> {
+	const seller = await getOrCreateSeller(input.phone);
+	const replies: string[] = [];
+	let text = input.text?.trim() ?? "";
+	let draftNote = "";
+
+	if (input.kind === "audio" && input.audio) {
+		const t = await transcribe(input.audio);
+		text = t.text;
+		await logEvent("voice_note", { chars: text.length, language: t.language }, seller.id);
+		if (!text) return ["لم أسمع الرسالة بوضوح، ممكن تعيدها؟"];
+	}
+
+	if (input.kind === "image" && input.image) {
+		const key = `products/${seller.id}/${Date.now()}`;
+		await env.MEDIA.put(key, input.image, { httpMetadata: { contentType: input.imageMime ?? "image/jpeg" } });
+		const d = await describeProduct(input.image, input.caption);
+		const r = await db()
+			.prepare(
+				"INSERT INTO products (seller_id, name_ar, name_en, description, photo_key, status) VALUES (?, ?, ?, ?, ?, 'draft') RETURNING id",
+			)
+			.bind(seller.id, d.name_ar, d.name_en, d.description, key)
+			.first<{ id: number }>();
+		await logEvent("photo_listing", { product_id: r?.id }, seller.id);
+		draftNote = `The seller just sent a photo. A draft product #${r?.id} was created from it: ${d.name_ar} / ${d.name_en} — ${d.description}. It goes live once it has a price and unit.`;
+		text = input.caption?.trim() ?? "";
+	}
+
+	if (input.kind === "other") return ["أرسل رسالة صوتية أو نص أو صورة المنتج، وأنا أرتب المتجر."];
+
+	await db()
+		.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'in', ?, ?)")
+		.bind(seller.id, input.kind, text || (draftNote ? "[photo]" : ""))
+		.run();
+
+	const products = await productsFor(seller.id, true);
+	const orders = await pendingOrders(seller.id);
+	const result = await agentJson<{ actions: Action[]; reply: string }>(
+		[
+			{ role: "system", content: SYSTEM },
+			{
+				role: "user",
+				content: `${describeState(seller, products, orders)}
+${draftNote}
+
+Seller's message${input.kind === "audio" ? " (transcribed from a voice note)" : ""}: ${text || "(no text, only the photo)"}`,
+			},
+		],
+		ACTION_SCHEMA,
+	);
+
+	const notes: string[] = [];
+	for (const a of result.actions ?? []) {
+		try {
+			const n = await applyAction(seller.id, a, products, baseUrl);
+			if (n) notes.push(n);
+		} catch (e) {
+			console.error("action failed", a, e);
+		}
+	}
+
+	if (input.kind === "audio") replies.push(`🎙️ «${text}»`);
+	replies.push([result.reply, ...notes].filter(Boolean).join("\n\n"));
+
+	const golive = await maybeGoLive(seller.id, baseUrl);
+	if (golive) replies.push(golive);
+
+	for (const r of replies) {
+		await db()
+			.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)")
+			.bind(seller.id, r)
+			.run();
+	}
+	return replies;
+}
+
+async function applyAction(sellerId: number, a: Action, products: Product[], baseUrl: string): Promise<string | null> {
+	const owned = (id?: number | null) => products.find((p) => p.id === id);
+	switch (a.type) {
+		case "set_shop": {
+			const s = await sellerById(sellerId);
+			let slug = s?.slug;
+			if (!slug && (a.name_en || a.name)) {
+				slug = `${slugify(a.name_en || a.name || "shop")}-${sellerId}`;
+			}
+			await db()
+				.prepare(
+					"UPDATE sellers SET name = COALESCE(?, name), town = COALESCE(?, town), about = COALESCE(?, about), slug = COALESCE(?, slug) WHERE id = ?",
+				)
+				.bind(a.name ?? null, a.town ?? null, a.about ?? null, slug ?? null, sellerId)
+				.run();
+			return null;
+		}
+		case "upsert_product": {
+			const existing = owned(a.product_id);
+			if (existing) {
+				const price = a.price_aed ?? existing.price_aed;
+				const unit = a.unit ?? existing.unit;
+				const status = existing.status === "draft" && price && unit ? "live" : existing.status;
+				await db()
+					.prepare(
+						`UPDATE products SET name_ar = COALESCE(?, name_ar), name_en = COALESCE(?, name_en), unit = ?, price_aed = ?,
+						 stock = COALESCE(?, stock), description = COALESCE(?, description), status = ?, updated_at = datetime('now') WHERE id = ?`,
+					)
+					.bind(a.name_ar ?? null, a.name_en ?? null, unit, price, a.stock ?? null, a.description ?? null, status, existing.id)
+					.run();
+			} else {
+				const status = a.price_aed && a.unit ? "live" : "draft";
+				await db()
+					.prepare(
+						"INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, stock, description, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+					)
+					.bind(sellerId, a.name_ar ?? null, a.name_en ?? null, a.unit ?? null, a.price_aed ?? null, a.stock ?? null, a.description ?? null, status)
+					.run();
+			}
+			await logEvent("catalogue_update", { product_id: a.product_id ?? null }, sellerId);
+			return null;
+		}
+		case "set_stock": {
+			if (!owned(a.product_id) || a.stock == null) return null;
+			await db()
+				.prepare("UPDATE products SET stock = ?, status = CASE WHEN ? <= 0 THEN 'sold_out' ELSE 'live' END, updated_at = datetime('now') WHERE id = ?")
+				.bind(a.stock, a.stock, a.product_id!)
+				.run();
+			return null;
+		}
+		case "remove_product": {
+			if (!owned(a.product_id)) return null;
+			await db().prepare("UPDATE products SET status = 'removed' WHERE id = ?").bind(a.product_id!).run();
+			return null;
+		}
+		case "confirm_order":
+			return confirmOrder(sellerId, a.order_id ?? 0, baseUrl);
+		case "decline_order": {
+			const r = await db()
+				.prepare("UPDATE orders SET status = 'declined', updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'")
+				.bind(a.order_id ?? 0, sellerId)
+				.run();
+			if (r.meta.changes) await logEvent("order_declined", { order_id: a.order_id, reason: a.reason }, sellerId);
+			return null;
+		}
+	}
+	return null;
+}
+
+export async function confirmOrder(sellerId: number, orderId: number, baseUrl: string): Promise<string | null> {
+	const pickup = nextPickupDate();
+	const r = await db()
+		.prepare(
+			"UPDATE orders SET status = 'confirmed', pickup_date = ?, updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'",
+		)
+		.bind(pickup, orderId, sellerId)
+		.run();
+	if (!r.meta.changes) return null;
+	const order = (await db().prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<Order>())!;
+	// Reduce stock for the confirmed items.
+	for (const it of JSON.parse(order.items) as OrderItem[]) {
+		await db()
+			.prepare(
+				"UPDATE products SET stock = CASE WHEN stock IS NULL THEN NULL ELSE MAX(stock - ?, 0) END, status = CASE WHEN stock IS NOT NULL AND stock - ? <= 0 THEN 'sold_out' ELSE status END WHERE id = ?",
+			)
+			.bind(it.qty, it.qty, it.product_id)
+			.run();
+	}
+	const booking = await bookCourier(orderId);
+	await db().prepare("UPDATE orders SET courier_ref = ?, status = 'booked' WHERE id = ?").bind(booking.ref, orderId).run();
+	await logEvent("order_confirmed", { order_id: orderId, pickup, courier: booking.mode }, sellerId, order.buyer_id);
+	const run = await runSummary(pickup);
+	const seller = await sellerById(sellerId);
+	const mine = run.find((x) => x.town === seller?.town);
+	const together = mine && mine.orders > 1 ? ` (${mine.orders} طلبات من ${seller?.town} في نفس الرحلة)` : "";
+	return `✅ الطلب #${orderId} مؤكد. الاستلام يوم ${pickup}${together}. جهّز الطرد وسيمر المندوب.`;
+}
+
+async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | null> {
+	const s = await sellerById(sellerId);
+	if (!s || s.status === "live" || !s.name || !s.town || !s.slug) return null;
+	const live = await db()
+		.prepare("SELECT COUNT(*) AS n FROM products WHERE seller_id = ? AND status = 'live'")
+		.bind(sellerId)
+		.first<{ n: number }>();
+	if (!live?.n) return null;
+	await db().prepare("UPDATE sellers SET status = 'live' WHERE id = ?").bind(sellerId).run();
+	await logEvent("seller_live", {}, sellerId);
+	return `🎉 متجرك جاهز: ${baseUrl}/s/${s.slug}
+رمز QR للطباعة عند البسطة: ${baseUrl}/s/${s.slug}/qr
+أي زائر يمسح الرمز يقدر يطلب منك بعد ما يرجع بيته.`;
+}

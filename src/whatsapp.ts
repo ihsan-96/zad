@@ -1,0 +1,65 @@
+import { env } from "cloudflare:workers";
+
+const GRAPH = "https://graph.facebook.com/v21.0";
+
+export function whatsappConfigured(): boolean {
+	return Boolean(env.WA_TOKEN && env.WA_PHONE_NUMBER_ID);
+}
+
+/** Sends a text message. Returns false (and never throws) when WhatsApp is not set up or refuses. */
+export async function sendText(to: string, body: string): Promise<boolean> {
+	if (!whatsappConfigured()) return false;
+	const res = await fetch(`${GRAPH}/${env.WA_PHONE_NUMBER_ID}/messages`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${env.WA_TOKEN}`, "Content-Type": "application/json" },
+		body: JSON.stringify({
+			messaging_product: "whatsapp",
+			to,
+			type: "text",
+			text: { body: body.slice(0, 4000), preview_url: true },
+		}),
+	});
+	if (!res.ok) console.error("WhatsApp send failed", res.status, await res.text());
+	return res.ok;
+}
+
+/** Downloads a media file (voice note, photo) sent to the business number. */
+export async function downloadMedia(mediaId: string): Promise<{ bytes: ArrayBuffer; mime: string }> {
+	const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: { Authorization: `Bearer ${env.WA_TOKEN}` } });
+	if (!meta.ok) throw new Error(`media lookup ${meta.status}`);
+	const { url, mime_type } = (await meta.json()) as { url: string; mime_type: string };
+	const file = await fetch(url, { headers: { Authorization: `Bearer ${env.WA_TOKEN}` } });
+	if (!file.ok) throw new Error(`media download ${file.status}`);
+	return { bytes: await file.arrayBuffer(), mime: mime_type };
+}
+
+export interface IncomingMessage {
+	from: string;
+	kind: "text" | "audio" | "image" | "other";
+	text?: string;
+	mediaId?: string;
+	caption?: string;
+}
+
+/** Extracts messages from a WhatsApp webhook payload. */
+export function parseWebhook(payload: any): IncomingMessage[] {
+	const out: IncomingMessage[] = [];
+	for (const entry of payload?.entry ?? []) {
+		for (const change of entry?.changes ?? []) {
+			for (const m of change?.value?.messages ?? []) {
+				if (m.type === "text") out.push({ from: m.from, kind: "text", text: m.text?.body });
+				else if (m.type === "audio") out.push({ from: m.from, kind: "audio", mediaId: m.audio?.id });
+				else if (m.type === "image")
+					out.push({ from: m.from, kind: "image", mediaId: m.image?.id, caption: m.image?.caption });
+				else if (m.type === "interactive")
+					out.push({
+						from: m.from,
+						kind: "text",
+						text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title,
+					});
+				else out.push({ from: m.from, kind: "other" });
+			}
+		}
+	}
+	return out;
+}

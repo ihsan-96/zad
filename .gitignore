@@ -16,3 +16,6 @@ AGENTS.md
 node_modules/
 dist/
 __pycache__/
+.cloudflare/
+*.log
+!.dev.vars.example
