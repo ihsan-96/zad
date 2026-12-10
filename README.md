@@ -1,38 +1,148 @@
 # Zad (زاد)
 
-**Tatweer Hackathon Edition 2, Track 2: Community — "From visitors to opportunity"**
+**Tatweer Hackathon Edition 2 · Track 2: Community · "From visitors to opportunity"**
 
-*Zad* is what a traveller carries home. Zad lets Al Dhafra's shops, farms and home producers keep selling to Liwa Festival visitors after the visitors have gone home.
+*Zad* is the provision a traveller carries home. Zad turns every Liwa Festival visitor into a lasting customer of the Al Dhafra family they bought from. Sellers run their whole shop by sending WhatsApp voice notes in Arabic; visitors keep buying long after the drive home; delivery is booked by software alone.
 
-## The problem
+---
 
-Liwa International Festival drew more than 700,000 visitors in its last edition (Abu Dhabi Media Office). They buy dates, honey, oud, Sadu weaving and sweets at the festival souq and at the ADAFSA farmers' market, then drive back to Abu Dhabi, Dubai and beyond. There is no way to buy again from the same family, so most of the value leaves with them.
+## 1. The problem: the value drives home with the visitors
 
-Selling online needs English, product photos, a website, someone answering customers all day and a delivery contract. Most small Al Dhafra sellers have none of these.
+- Liwa International Festival welcomed **more than 700,000 visitors** in its last edition (12 Dec 2025 – 3 Jan 2026, Abu Dhabi Media Office). This edition runs **11 Dec 2026 – 2 Jan 2027**.
+- Visitors buy from Al Dhafra families at the Liwa Village souq (dates, honey, oud and bukhoor, Sadu weaving, Talli embroidery, luqaimat, spices) and at ADAFSA's farmers' market. Many stalls are cash-only.
+- Then they drive 2–4 hours home to Abu Dhabi, Dubai and the northern emirates. **Nothing connects the buyer back to the seller.** The next purchase goes to a supermarket in the city.
+- The same pattern repeats at the Liwa Date Festival (July; 60,000+ visitors, about 150 heritage shops run by Emirati women) and the Al Dhafra Festival in Madinat Zayed.
 
-## What Zad does
+**Why sellers don't sell online today.** The channels exist (noon via Khalifa Fund e-Empower, Instagram, WhatsApp Business), but each one needs things a small Al Dhafra seller lacks: English listings, product photography, someone answering customer chats all day, a delivery contract, and a way to reach buyers they met once. Selling online is a second job; Zad makes it a voice note.
 
-- **Seller side (WhatsApp, voice first):** the seller sends voice notes and photos in Arabic, for example "30 kg of Khlas today, 40 dirhams a kilo". Zad keeps the catalogue, prices and stock, and asks the seller to confirm each order with one reply.
-- **Visitor side:** a QR code at the stall opens the seller's shop and a chat in the visitor's own language. After the trip, the visitor reorders in one message ("same as last time"). Zad learns how often each household buys and offers a reorder when they are likely to run out.
-- **Delivery by software only:** Zad books a courier pickup from the seller through courier APIs and adds the fee to the order, paid by the buyer or the seller. Orders from the same town are grouped into one pickup to cut cost.
-- **Back in season:** visitors who opt in hear about the July date harvest and the Liwa Date Festival, which brings them back outside festival season.
+## 2. Who gains, and what they gain
 
-## Built on
+| Who | What they gain |
+|---|---|
+| **Al Dhafra sellers**: home producers, date farms, honey keepers, crafts women, small shops in Mezaira'a, Madinat Zayed, Ghayathi, Ruwais | Sales all year instead of only during festivals; buyers across the UAE; no app, no website, no English needed |
+| **Young people of Al Dhafra** | Paid roles as *Zad hosts*: onboarding sellers in their town, photographing products, consolidating parcels on pickup days |
+| **Visitors** | The exact dates or oud they loved, reordered from home in one message, in their own language |
+| **The region** | Spending that keeps reaching Al Dhafra after the season, and data on what visitors want |
 
-Cloudflare Workers, Durable Objects (one per seller and per buyer), D1, R2, Vectorize and Workers AI: Whisper for voice notes, a vision model to turn photos into listings, an LLM agent for chat and translation, text-to-speech for voice replies in the seller's language. The WhatsApp Cloud API is the seller channel.
+## 3. How it works
 
-## Plan
+### Seller side: WhatsApp, voice first, Arabic
+1. The seller sends a voice note: *"30 kilos of Khlas today, 40 dirhams a kilo, and Sukkari finished."* Zad updates the catalogue, prices and stock.
+2. The seller sends a photo; Zad writes the listing (product, grade, weight, price) in Arabic and English.
+3. When an order arrives, the seller gets one message and confirms with one reply. **Nothing ships without the seller's confirmation.**
+4. A daily summary voice note: orders, money due, pickups booked.
+
+### Visitor side: the relationship survives the trip
+1. At the stall, a QR code (printed or shown on the seller's phone) opens the seller's shop and a chat in the visitor's language: Arabic, English, Hindi, Urdu, Malayalam, Tagalog and more.
+2. After the trip, reordering is one message: *"same as last time"*, or a photo of the empty box.
+3. **Reorder timing:** Zad learns how fast each household uses each product (a 2 kg box of Khlas lasts this family about five weeks) and offers a reorder before it runs out. This is advice only, never an automatic order.
+4. **Back in season:** visitors who opt in hear when the fresh rutab harvest starts in July and when the Liwa Date Festival opens, which brings them back outside the winter season.
+5. Search across every Al Dhafra seller: *"Sukkari under 50 dirhams that can arrive by Thursday."*
+
+### Delivery: booked by software, no warehouse, no fleet
+- When the seller confirms, Zad books a courier through the courier's API and adds the fee to the order. Each seller chooses who pays: the buyer, the seller, or split.
+- **Coverage is published:** Quiqup's fee schedule lists **Liwa, Ruwais, Ghayathi and Zayed City** as remote areas served on **Thursdays and Sundays**, with next-day delivery across all seven emirates. Pickup terms from these towns are being confirmed with Quiqup in writing.
+- **Pickup-day grouping:** Zad groups each town's orders onto the next Thursday or Sunday run, so one collection serves many orders and the cost per parcel falls.
+- Buyers get the tracking link in the same chat.
+- Second carrier and city leg: Aramex or Emirates Post as fallback; Careem's delivery API for same-day last mile inside Abu Dhabi and Dubai once parcels reach a city hub.
+- Payment goes from buyer to seller directly (payment link or cash on delivery). Zad never holds the money.
+
+## 4. Built on Cloudflare and Workers AI
+
+| Job | Technology |
+|---|---|
+| Arabic and multilingual voice notes → text | Workers AI · Whisper |
+| Product photo → listing | Workers AI · Llama 3.2 Vision |
+| Seller and buyer agent: catalogue edits, questions, orders, translation | Workers AI · Llama 3.3 70B / Qwen via AI Gateway |
+| Search across all sellers | Workers AI embeddings + Vectorize |
+| Voice replies to sellers | Workers AI text-to-speech |
+| One stateful agent per seller and per buyer | Durable Objects (Cloudflare Agents SDK) |
+| Orders, reorder cycles, analytics | D1 |
+| Photos and voice notes | R2 |
+| Seller channel | WhatsApp Cloud API |
+| Buyer channel | Web shop + chat (no install), WhatsApp next |
+| Courier booking and tracking | Quiqup API, Aramex / Emirates Post as fallback |
+
+Running cost per seller is close to zero, which is what lets Zad keep running after the hackathon.
+
+## 5. What already exists, and how Zad is different
+
+| Existing | What it does | Why it doesn't solve this |
+|---|---|---|
+| noon (Khalifa Fund e-Empower) | Marketplace for verified local businesses | English listings, catalogue management and fulfilment rules; no link to the visitor the seller met |
+| Instagram / WhatsApp Business | Free storefront and chat | The seller answers every message by hand, mostly in Arabic only; no delivery booking |
+| Sougha, Irthi | Support and sales for Emirati crafts | Crafts only; institution-led curation, not every small seller |
+| Liwa Festival official app | Schedule, venues, camping bookings, vendor sign-up | Serves the festival days, not what happens after |
+| Courier apps (Quiqup, Aramex) | Delivery | The seller still needs a shop, customers and someone to book |
+
+**Zad's difference:** it keeps the visitor–seller relationship after the visit, it is run entirely by voice notes in the seller's language, it predicts reorders, and it books grouped deliveries from remote Al Dhafra towns automatically.
+
+## 6. Sustainability and business model
+
+- **Commission:** 5–8% on orders after an initial free season. That covers messaging, AI and hosting, which cost a fraction of that per order.
+- **Delivery at cost:** the courier fee is passed through with no margin, so sellers trust it.
+- **Zad hosts:** young people in each town earn a share of commission for the sellers they onboard and support.
+- **Institutional partners:** the model fits ADAFSA (farmers' market sellers), the Khalifa Fund and Sougha (supported producers), and the Department of Culture and Tourism (festival vendors). Any of them could fund onboarding at scale.
+
+## 7. The data the region gains
+
+With consent and in aggregate only:
+- what visitors buy, from which emirates, and how often they reorder;
+- which products sell out and which are asked for but not available (signals for new local businesses);
+- the real value that reaches Al Dhafra after each festival.
+
+Today, nobody can measure this.
+
+## 8. Growth path
+
+1. **Winter 2026–27:** Liwa International Festival sellers and the farmers' market.
+2. **2027:** Liwa Date Festival (July), Al Dhafra Festival, Madinat Zayed and Ruwais shops; first Zad hosts.
+3. **2027–28:** experiences as well as products (farm visits at harvest, Sadu workshops, desert guiding by local youth), booked through the same chat.
+4. **Beyond:** the same model for every UAE region whose visitors leave after a season (Al Ain, Hatta, the east coast).
+
+## 9. Proof we will show
+
+| Measure | How |
+|---|---|
+| Sellers live | Al Dhafra sellers onboarded and running their catalogue by voice |
+| Orders and AED to Al Dhafra sellers | Real orders from real buyers, from the order log |
+| Reorders | Buyers who order a second time |
+| Seller time | Minutes per day the seller spends on online sales |
+| Feedback | Recorded interviews with sellers and buyers (names removed) |
+| Partnership | Letter or email from an Al Dhafra seller or entity |
+
+## 10. Plan
 
 | Date | Goal |
 |---|---|
-| 10 Dec | Repo, plan, seller outreach list |
+| 10 Dec | Plan, repo, seller outreach list |
 | 11–13 Dec | Working core: voice note → catalogue → buyer chat → order → seller confirms. First sellers onboarded remotely |
-| 15 Dec | Milestone 3: core tested with real sellers and buyers, feedback recorded |
-| 16–19 Dec | Courier booking, reorder reminders, measured results (orders, AED to Al Dhafra sellers), deck and video |
+| **15 Dec** | **Milestone 3:** core tested with at least 2 real sellers and buyers; feedback in the repo |
+| 16–18 Dec | Courier booking and pickup-day grouping, reorder timing, results measured, deck and demo video |
+| **19 Dec** | **Final submission** |
+| 26 Dec | Finals in Mezaira'a |
+
+## 11. Risks and how we handle them
+
+| Risk | Handling |
+|---|---|
+| Sellers wary of a new channel | Free first season; seller confirms every order; no money passes through Zad |
+| Food licensing | Onboard sellers that hold a trade or home-business licence |
+| Courier pickup from remote towns | Quiqup Thursday/Sunday runs; Emirates Post branch drop-off as fallback |
+| Arabic dialect speech recognition | Seller confirms every catalogue change; text fallback |
 
 ## Data and privacy
 
-Personal data is collected only with consent. Names and phone numbers are removed from anything published here.
+Personal data is collected only with consent. Names and phone numbers are removed from anything published in this repository.
+
+## Sources
+
+- [Abu Dhabi Media Office: Liwa International Festival, 700,000+ visitors](https://www.mediaoffice.abudhabi/en/arts-culture/liwa-international-festival-2026-liwa-2026-highlights-al-dhafra-region-as-leading-winter-tourism-destination-in-abu-dhabi/)
+- [Abu Dhabi Media Office: this edition, 11 Dec 2026 – 2 Jan 2027](https://www.mediaoffice.abudhabi/en/arts-culture/under-the-patronage-of-hamdan-bin-zayed-liwa-international-festival-2027-liwa-2027-to-take-place-in-al-dhafra-region/)
+- [WAM: ADAFSA farmers' market at Liwa International Festival](https://www.wam.ae/en/article/bn6d74s-adafsa-organises-farmers’-market-liwa)
+- [Khaleej Times: Liwa Dates Festival, 60,000+ visitors](https://www.khaleejtimes.com/uae/over-60000-visit-liwa-dates-festival-in-abu-dhabi)
+- [Quiqup fee schedule: remote areas served Thursdays and Sundays](https://www.quiqup.com/terms-of-service/terms-of-service-self-service-24-10-11)
+- [Abu Dhabi Media Office: Khalifa Fund e-Empower with noon](https://www.mediaoffice.abudhabi/en/economy/khalifa-fund-partners-with-nooncom-to-empower/)
 
 ## License
 
