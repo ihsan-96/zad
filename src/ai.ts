@@ -28,11 +28,11 @@ export interface ChatMessage {
 }
 
 /** Runs the agent model and returns parsed JSON (with a schema when the model supports it). */
-export async function agentJson<T>(messages: ChatMessage[], _schema: object, maxTokens = 900): Promise<T> {
+export async function agentJson<T>(messages: ChatMessage[], _schema: object, maxTokens = 900, model: string = MODELS.agent): Promise<T> {
 	// Strict json_schema mode made Llama drop array content (empty "actions"), so we ask
 	// for JSON in the prompt and parse it, retrying once if the output is not JSON.
 	for (let attempt = 0; attempt < 2; attempt++) {
-		const res: any = await ai().run(MODELS.agent, { messages, max_tokens: maxTokens, temperature: attempt ? 0 : 0.2 });
+		const res: any = await ai().run(model as any, { messages, max_tokens: maxTokens, temperature: attempt ? 0 : 0.2 });
 		const r = res?.response;
 		if (r && typeof r === "object") return r as T;
 		const parsed = parseJson(String(r ?? ""));

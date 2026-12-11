@@ -45,6 +45,14 @@ const ASK_SCHEMA = {
 	required: ["answer", "stall_ids"],
 };
 
+/** The model drifts to English on Urdu and Malayalam questions unless told the language by name. */
+function replyLanguage(q: string): string {
+	if (/[\u0D00-\u0D7F]/.test(q)) return "Malayalam. Dates are ഈന്തപ്പഴം (Khlas and Sukkari are kinds of ഈന്തപ്പഴം), honey is തേൻ";
+	if (/[\u0900-\u097F]/.test(q)) return "Hindi";
+	if (/[\u0600-\u06FF]/.test(q)) return /[ٹڈڑںےۓہھگک]/.test(q) ? "Urdu. Dates are کھجور, honey is شہد, a jar is جار" : "Arabic (Gulf dialect is fine). A jar is علبة";
+	return "English";
+}
+
 export async function ask(question: string): Promise<{ answer: string; stalls: Seller[] }> {
 	const { text, stalls } = await indexText();
 	const res = await agentJson<{ answer: string; stall_ids: number[] }>(
@@ -52,8 +60,10 @@ export async function ask(question: string): Promise<{ answer: string; stalls: S
 			{
 				role: "system",
 				content: `You help visitors of Liwa International Festival (Tal Moreeb, Al Dhafra, 11 Dec 2026 – 2 Jan 2027) and people who visited it find local stalls and sellers, and buy from them again after going home.
-Answer from the stall index only. Never invent stalls, prices or locations. If nothing matches, say so and suggest adding a stall by photo.
-Reply in the language of the question, in 1–3 short, friendly sentences that name the stall and its price. Mention the zone or town only when known; never write '?' or 'unknown'. and list the matching stall ids (best first, at most 6).
+Answer from the stall index only. Never invent stalls, prices or locations. If nothing matches, say plainly that no listed stall has it yet and suggest adding a stall by photo; never claim that other or "several" stalls have it.
+Match by meaning across languages before deciding nothing matches: first work out in English what the visitor wants. Glossary: Khlas, Sukkari, Fard, Khenaizi, Barhi, Medjool and "تمر/rutab" are all dates (खजूर, کھجور, ഈന്തപ്പഴം); Sidr and Samr are honey (शहद, شہد, തേൻ); oud chips, bakhoor and dukhoon are incense (अगरबत्ती/ऊद, عود, ഊദ്/കുന്തിരിക്കം); Sadu is hand-woven Bedouin textile.
+Keep product names as the stall lists them (e.g. "Khlas"), do not translate them into new words.
+Reply in ${replyLanguage(question)}. Reply only in that language, in 1–3 short, friendly sentences that name the stall and its price. Mention the zone or town only when known; never write '?' or 'unknown'. and list the matching stall ids (best first, at most 6).
 Return only JSON, no other text: {"answer": "...", "stall_ids": [3, 7]}
 Stall index (id, name, zone in the festival, town, description, products):
 ${text || "(empty — no stalls yet)"}`,
