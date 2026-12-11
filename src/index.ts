@@ -5,6 +5,7 @@ import { consolePage, homePage, mePage, notFoundPage, orderPage, qrPage, sellerH
 import { whatsappConfigured } from "./whatsapp.ts";
 import { declineOrder, expireStaleOrders, handleOrderButton, handleSellerMessage, hostConfirm, hostNoAnswer, lastAgentOutput } from "./seller.ts";
 import { lastReaderError } from "./vision.ts";
+import { langCookie, pickLang, t, withLang, type Lang } from "./i18n.ts";
 import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
 import { downloadMedia, parseWebhook, sendText } from "./whatsapp.ts";
 
@@ -86,7 +87,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 
 	if (path === "/api/ask" && req.method === "POST") {
 		const { q } = (await req.json().catch(() => ({}))) as { q?: string };
-		if (!q?.trim()) return json({ error: "Ask something" }, 400);
+		if (!q?.trim()) return json({ error: t("err.ask") }, 400);
 		const r = await ask(q);
 		const cards = await Promise.all(r.stalls.map(async (s) => stallCard(s, await firstPhoto(s.id))));
 		return json({ answer: r.answer, html: cards.join("") });
@@ -95,8 +96,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === "/api/spot" && req.method === "POST") {
 		const fd = await req.formData();
 		const file = fd.get("photo") as unknown as File | null;
-		if (!file || typeof file === "string" || !file.size) return json({ error: "Add a photo" }, 400);
-		if (file.size > MAX_UPLOAD) return json({ error: "Photo is too large (max 8 MB)" }, 400);
+		if (!file || typeof file === "string" || !file.size) return json({ error: t("err.photo") }, 400);
+		if (file.size > MAX_UPLOAD) return json({ error: t("err.photoBig") }, 400);
 		const r = await spot(await file.arrayBuffer(), file.type || "image/jpeg", String(fd.get("note") ?? "") || undefined, String(fd.get("zone") ?? "") || undefined);
 		return json({ slug: r.stall.slug, name: r.stall.name, added: r.added, ...(isAdmin(url) ? { read: r.read, readerError: lastReaderError.value } : {}) });
 	}
@@ -104,7 +105,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	let mm = m(/^\/seller\/qr\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
-		if (!s) return html(notFoundPage("Stall"), 404);
+		if (!s) return html(notFoundPage("stall"), 404);
 		const qr = qrcode(0, "M");
 		qr.addData(`${base}/s/${s.slug}`);
 		qr.make();
@@ -114,7 +115,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	mm = m(/^\/s\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
-		if (!s) return html(notFoundPage("Stall"), 404);
+		if (!s) return html(notFoundPage("stall"), 404);
 		const products = (
 			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(s.id).all<Product>()
 		).results;
@@ -160,7 +161,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const buyer = token ? await getOrCreateBuyer(token) : null;
 		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer?.id ?? -1).first<Order>();
 		const s = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
-		if (!o || !s || !buyer) return html(notFoundPage("Order"), 404);
+		if (!o || !s || !buyer) return html(notFoundPage("order"), 404);
 		const items = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id > 0).map((i) => ({ product_id: i.product_id, qty: i.qty }));
 		const note = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id === 0).map((i) => i.name.replace(/^ملاحظة: /, "")).join(" ");
 		const r = await placeOrder(
@@ -178,7 +179,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND b.token = ?")
 			.bind(Number(mm[1]), token)
 			.first<Order>();
-		if (!o) return html(notFoundPage("Order"), 404);
+		if (!o) return html(notFoundPage("order"), 404);
 		const s = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;
 		return html(orderPage(o, s, token));
 	}
@@ -272,12 +273,28 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 export default {
 	async fetch(req, _env, ctx) {
 		await ensureSchema();
-		try {
-			return await route(req, ctx);
-		} catch (e) {
-			console.error(e);
-			return json({ error: "Something went wrong", detail: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
-		}
+		const url = new URL(req.url);
+		const picked = pickLang(req, url);
+		// Seller pages and the console are written in English and Arabic; other choices read them in English.
+		const sellerArea = url.pathname.startsWith("/seller");
+		const lang: Lang = sellerArea && picked.lang !== "ar" ? "en" : picked.lang;
+		return withLang(lang, url, async () => {
+			let res: Response;
+			try {
+				res = await route(req, ctx);
+			} catch (e) {
+				console.error(e);
+				res = json({ error: t("err.generic"), detail: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
+			}
+			const ct = res.headers.get("content-type") ?? "";
+			if (picked.fromQuery || ct.startsWith("text/html")) {
+				res = new Response(res.body, res);
+				if (picked.fromQuery) res.headers.append("set-cookie", langCookie(picked.lang));
+				// Pages differ by language: keep caches from serving one reader's language to another.
+				if (ct.startsWith("text/html")) res.headers.set("vary", "Cookie, Accept-Language");
+			}
+			return res;
+		});
 	},
 	async scheduled(_controller, _env, ctx) {
 		await ensureSchema();

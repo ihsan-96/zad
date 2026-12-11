@@ -1,7 +1,9 @@
 /**
  * Zad design system: tokens, components and icons shared by every page.
  * Plain CSS and inline SVG, no build step and no client framework.
+ * Direction-aware: every layout rule uses logical properties, so Arabic and Urdu mirror correctly.
  */
+import { LANG_CODES, LANGS, dir, hrefIn, lang, locale, t } from "./i18n.ts";
 
 export const esc = (s: unknown) =>
 	String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -55,15 +57,20 @@ export const icon = (name: keyof typeof ICONS | string, size = 16, cls = "") =>
 
 /* ------------------------------------------------------------- formatting */
 
-export const aed = (n: number | null | undefined) =>
-	n == null ? "—" : `AED ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+/** Money in the reader's language: "AED 35" / "35 درهم" / "35 درہم". Digits stay Latin, as on UAE price tags. */
+export const aed = (n: number | null | undefined) => {
+	if (n == null) return "—";
+	const v = Number(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+	const l = lang();
+	return l === "ar" ? `${v} درهم` : l === "ur" ? `${v} درہم` : `AED ${v}`;
+};
 
 /** D1 stores UTC as "YYYY-MM-DD HH:MM:SS"; show it in UAE time. */
 export function when(utc: string | null | undefined, withTime = true) {
 	if (!utc) return "—";
 	const d = new Date(utc.includes("T") ? utc : utc.replace(" ", "T") + "Z");
 	if (Number.isNaN(d.getTime())) return esc(utc);
-	return d.toLocaleString("en-GB", {
+	return d.toLocaleString(lang() === "en" ? "en-GB" : locale(), {
 		timeZone: "Asia/Dubai",
 		day: "numeric",
 		month: "short",
@@ -76,7 +83,7 @@ export function day(iso: string | null | undefined) {
 	if (!iso) return "—";
 	const d = new Date(`${iso}T00:00:00Z`);
 	if (Number.isNaN(d.getTime())) return esc(iso);
-	return d.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+	return d.toLocaleDateString(lang() === "en" ? "en-GB" : locale(), { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" });
 }
 
 /* ------------------------------------------------------------- components */
@@ -112,8 +119,11 @@ export function monogram(name: string | null | undefined, size: "sm" | "md" | "l
 
 /* ------------------------------------------------------------------ shell */
 
-const FONTS =
-	"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap";
+/** Latin and Arabic faces always; the script of the current language (Devanagari, Nastaliq, Malayalam) only when needed. */
+const fontsHref = () => {
+	const extra = LANGS[lang()].font;
+	return `https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500${extra ? `&family=${extra}` : ""}&display=swap`;
+};
 
 export const CSS = `
 :root{
@@ -136,6 +146,16 @@ export const CSS = `
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;font-family:var(--font);font-size:15px;line-height:1.5;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 [lang=ar],.ar{font-family:var(--font-ar)}
+html[lang=hi]{--font:"IBM Plex Sans","Noto Sans Devanagari",ui-sans-serif,system-ui,sans-serif}
+html[lang=ml]{--font:"IBM Plex Sans","Noto Sans Malayalam",ui-sans-serif,system-ui,sans-serif}
+html[lang=ur]{--font:"Noto Nastaliq Urdu","IBM Plex Sans Arabic",ui-sans-serif,system-ui,sans-serif}
+html[lang=ur] body{line-height:2.05;font-size:16px}
+html[lang=ur] h1,html[lang=ur] h2,html[lang=ur] h3{line-height:1.9}
+html[lang=ur] .btn,html[lang=ur] .badge,html[lang=ur] .chip{line-height:1.6;height:auto;min-height:var(--h,22px);padding-block:4px}
+html[lang=ar] body{line-height:1.7}
+/* Letter-spacing and capitals are Latin conventions: they break joined scripts and mean nothing in Indic ones. */
+html:not([lang=en]) .eyebrow,html:not([lang=en]) .answer-label,html:not([lang=en]) h1,html:not([lang=en]) h2,html:not([lang=en]) h3,html:not([lang=en]) .logo,html:not([lang=en]) .hero h1{letter-spacing:0!important;text-transform:none!important}
+[dir=rtl] .flip,[dir=rtl] .crumbs .i{transform:scaleX(-1)}
 [lang=ar] h1,[lang=ar] h2,[lang=ar] h3,[lang=ar] .eyebrow,.ar .eyebrow,h1.ar,[lang=ar].eyebrow{letter-spacing:0;text-transform:none}
 img{max-width:100%;display:block}
 a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:2px}
@@ -144,6 +164,7 @@ h1{font-size:26px}h2{font-size:18px}h3{font-size:15px}
 p{margin:0}
 .i{flex:none;vertical-align:middle}
 .hidden{display:none!important}
+.skip:focus{position:fixed;inset-inline-start:12px;top:12px;width:auto;height:auto;clip:auto;z-index:60;background:var(--surface);padding:8px 12px;border-radius:var(--r-sm);box-shadow:var(--focus)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .muted{color:var(--text-2)}.faint{color:var(--text-3)}.small{font-size:13px}.xs{font-size:12px}
 .num{font-variant-numeric:tabular-nums}.mono-t{font-family:var(--mono);font-size:13px}
@@ -163,6 +184,20 @@ p{margin:0}
 .nav a:hover{background:var(--subtle);color:var(--text);text-decoration:none}
 .nav a[aria-current=page]{color:var(--text);background:var(--subtle)}
 @media (max-width:720px){.logo-sub{display:none}.nav a span{display:none}.nav a{padding:8px}.topbar-in{padding:0 14px;gap:10px}}
+
+/* language switcher (works without JavaScript: a details menu of plain links) */
+.langs{position:relative}
+.langs summary{display:flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text-2);font-size:14px;font-weight:500;cursor:pointer;list-style:none;user-select:none}
+.langs summary::-webkit-details-marker{display:none}
+.langs summary:hover{background:var(--subtle);color:var(--text)}
+.langs summary:focus-visible{outline:0;box-shadow:var(--focus)}
+.langs[open] summary{background:var(--subtle);color:var(--text)}
+.langs-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);min-width:180px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh-md);padding:6px;z-index:40}
+.langs-menu a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 10px;border-radius:var(--r-sm);color:var(--text);font-size:15px;min-height:40px}
+.langs-menu a:hover{background:var(--subtle);text-decoration:none}
+.langs-menu a[aria-current=true]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.langs-menu .code{font-size:12px;color:var(--text-3);font-family:var(--mono)}
+@media (max-width:720px){.langs summary .lname{display:none}.langs summary{padding:0 9px}}
 
 /* layout */
 .page{width:100%;max-width:1160px;margin:0 auto;padding:28px 20px 56px}
@@ -259,6 +294,7 @@ input[type=file]::file-selector-button:hover{background:var(--subtle)}
 .stall:hover{background:#fbfbfa;text-decoration:none}
 .stall-body{flex:1;min-width:0}
 .stall-name{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font-weight:600;font-size:15px;color:var(--text)}
+.alt{color:var(--text-2);font-weight:400;font-size:.92em}
 .stall-name .ar{font-weight:500;color:var(--text-2);font-size:14px}
 .stall-about{color:var(--text-2);font-size:13.5px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:6px;font-size:13px;color:var(--text-3)}
@@ -445,10 +481,14 @@ details.script p{padding:0 12px 12px;font-size:15px;line-height:1.8;color:var(--
 .poster .qr svg{width:100%;height:auto;display:block}
 @media print{.topbar,.foot,.noprint{display:none!important}body{background:#fff}.page{padding:0}.panel{border:0;box-shadow:none}}
 
+@media (pointer:coarse){.stepper button{width:44px;height:44px}.stepper input{height:44px;width:44px}.nav a{min-height:44px;min-width:44px;justify-content:center}.chip{height:36px}.btn-sm{--h:40px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `;
 
 const CLIENT = `
+document.addEventListener('click',e=>{document.querySelectorAll('details.langs[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open')})});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('details.langs[open]').forEach(d=>{d.removeAttribute('open');d.querySelector('summary').focus()})});
+const T=window.ZAD_T||{};const tr=(k,v)=>{let s=T[k]||k;for(const n in (v||{}))s=s.split('{'+n+'}').join(v[n]);return s};
 const zadToken=()=>localStorage.getItem('zadToken');
 const setToken=t=>{if(t)localStorage.setItem('zadToken',t)};
 const meLink=document.getElementById('meLink');if(meLink)meLink.href='/me/'+(zadToken()||'new');
@@ -466,43 +506,65 @@ export interface ShellOpts {
 	/** Console key, so console nav links keep working. */
 	consoleKey?: string;
 	description?: string;
+	/** Translated strings the page's scripts need (see clientStrings in i18n.ts). */
+	clientStrings?: Record<string, string>;
 }
 
 function navFor(o: ShellOpts) {
 	const cur = (k: string) => (o.nav === k ? ' aria-current="page"' : "");
 	if (o.area === "console") {
 		const k = encodeURIComponent(o.consoleKey ?? "");
-		return `<nav class="nav" aria-label="Console">
-<a href="/seller/console?key=${k}"${cur("console")}>${icon("grid")}<span>Dashboard</span></a>
-<a href="/seller">${icon("store")}<span>Seller page</span></a>
-<a href="/">${icon("external")}<span>Visitor site</span></a></nav>`;
+		return `<nav class="nav" aria-label="${t("nav.main")}">
+<a href="/seller/console?key=${k}"${cur("console")}>${icon("grid")}<span>${t("nav.dashboard")}</span></a>
+<a href="/seller">${icon("store")}<span>${t("nav.sellerPage")}</span></a>
+<a href="/">${icon("external")}<span>${t("nav.visitorSite")}</span></a></nav>`;
 	}
-	return `<nav class="nav" aria-label="Main">
-<a href="/"${cur("search")}>${icon("search")}<span>Search</span></a>
-<a href="/me" id="meLink"${cur("me")}>${icon("star")}<span>My stalls</span></a>
-<a href="/seller"${cur("sellers")}>${icon("store")}<span>For sellers</span></a></nav>`;
+	return `<nav class="nav" aria-label="${t("nav.main")}">
+<a href="/"${cur("search")}>${icon("search")}<span>${t("nav.search")}</span></a>
+<a href="/me" id="meLink"${cur("me")}>${icon("star")}<span>${t("nav.me")}</span></a>
+<a href="/seller"${cur("sellers")}>${icon("store")}<span>${t("nav.sellers")}</span></a></nav>`;
 }
 
-/** The page frame: top bar, main area and footer. */
+/** Language menu: native names, current one marked, each link keeps the page and its query. */
+function langMenu(only?: readonly string[]) {
+	const codes = LANG_CODES.filter((c) => !only || only.includes(c));
+	const cur = lang();
+	return `<details class="langs"><summary aria-label="${t("lang.label")}: ${LANGS[cur].name}">${icon("globe")}<span class="lname">${LANGS[cur].name}</span></summary>
+<div class="langs-menu" role="list">${codes
+		.map(
+			(c) =>
+				`<a role="listitem" href="${esc(hrefIn(c))}" hreflang="${c}"${c === cur ? ' aria-current="true"' : ""}><span lang="${c}" dir="${LANGS[c].dir}">${LANGS[c].name}</span><span class="code">${c.toUpperCase()}</span></a>`,
+		)
+		.join("")}</div></details>`;
+}
+
+/** The page frame: top bar, main area and footer. Language and direction come from the request. */
 export function shell(title: string, body: string, o: ShellOpts = {}) {
-	const sub = o.area === "console" ? "Operator console" : o.area === "seller" ? "For sellers · للبائعين" : "Liwa Festival, after the visit";
-	return `<!doctype html><html lang="${o.dir === "rtl" ? "ar" : "en"}" dir="${o.dir ?? "ltr"}"><head><meta charset="utf-8">
+	const sub = o.area === "console" ? t("shell.sub.console") : o.area === "seller" ? t("shell.sub.seller") : t("shell.sub.visitor");
+	// Seller pages and the console are written in English and Arabic only.
+	const langs = o.area === "seller" || o.area === "console" ? ["en", "ar"] : undefined;
+	const l = lang();
+	return `<!doctype html><html lang="${l}" dir="${dir()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)}</title>
-<meta name="description" content="${esc(o.description ?? "Find stalls from Liwa International Festival and order again from home. Delivered from Al Dhafra, paid to the seller directly.")}">
+<meta name="description" content="${esc(o.description ?? t("shell.desc"))}">
 <meta name="theme-color" content="#ffffff">
+${(langs ?? LANG_CODES).map((c) => `<link rel="alternate" hreflang="${c}" href="${esc(hrefIn(c as never))}">`).join("")}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239a3b16'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3E%D8%B2%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${FONTS}">
+<link rel="stylesheet" href="${fontsHref()}">
 <style>${CSS}</style></head><body>
+<a class="sr skip" href="#main">${t("a11y.skip")}</a>
 <header class="topbar"><div class="topbar-in">
-<a class="logo" href="${o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>Zad<span class="logo-sub">${sub}</span></a>
+<a class="logo" href="${o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
 ${navFor(o)}
+${langMenu(langs)}
 </div></header>
+<div id="main"></div>
 ${body}
 <footer class="foot"><div class="foot-in">
-<span>Zad · Built for Al Dhafra sellers · Tatweer Hackathon 2026</span>
-<span class="cluster" style="gap:18px"><a href="/seller">For sellers</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}Open source</a></span>
+<span>${t("foot.built")}</span>
+<span class="cluster" style="gap:18px"><a href="/seller">${t("nav.sellers")}</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}${t("foot.source")}</a></span>
 </div></footer>
-<script>${CLIENT}</script></body></html>`;
+<script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></body></html>`;
 }

@@ -14,6 +14,7 @@ import {
 	type Seller,
 } from "./db.ts";
 import { arabicDay, deliveryFeeAed, nextPickupDate } from "./delivery.ts";
+import { t } from "./i18n.ts";
 import { extractStall } from "./vision.ts";
 import { sendTemplate, sendText } from "./whatsapp.ts";
 
@@ -166,8 +167,8 @@ export interface OrderRequest {
 
 export async function placeOrder(req: OrderRequest, baseUrl: string) {
 	const stall = await sellerBySlug(req.slug);
-	if (!stall) throw new Error("Stall not found");
-	if (!req.name || !req.phone || !req.emirate || !req.address) throw new Error("Name, phone, emirate and address are needed");
+	if (!stall) throw new Error(t("nf.stall"));
+	if (!req.name || !req.phone || !req.emirate || !req.address) throw new Error(t("err.fields"));
 	const products = (
 		await db().prepare("SELECT * FROM products WHERE seller_id = ?").bind(stall.id).all<Product>()
 	).results;
@@ -178,7 +179,7 @@ export async function placeOrder(req: OrderRequest, baseUrl: string) {
 		if (!p || !qty) continue;
 		items.push({ product_id: p.id, name: p.name_ar ?? p.name_en ?? "item", qty, unit: p.unit, price_aed: p.price_aed ?? 0 });
 	}
-	if (!items.length && !req.note?.trim()) throw new Error("Choose at least one item or describe what you want");
+	if (!items.length && !req.note?.trim()) throw new Error(t("co.needItem"));
 	const buyer = await getOrCreateBuyer(req.token);
 	await db()
 		.prepare("UPDATE buyers SET name = ?, phone = ?, emirate = ?, address = ?, consent_updates = ? WHERE id = ?")
@@ -220,6 +221,7 @@ export async function notifySellerOfOrder(
 	if (!stall.phone) return null;
 	const lines = items.map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
 	const pickup = arabicDay(nextPickupDate());
+	emirate = EMIRATE_AR[emirate] ?? emirate;
 	const recent = await db()
 		.prepare("SELECT 1 FROM messages WHERE seller_id = ? AND direction = 'in' AND created_at > datetime('now', '-23 hours') LIMIT 1")
 		.bind(stall.id)
@@ -240,3 +242,16 @@ export async function notifySellerOfOrder(
 	);
 	return ok ? "template" : null;
 }
+
+/** Sellers read order messages in Arabic. */
+const EMIRATE_AR: Record<string, string> = {
+	"Abu Dhabi": "أبوظبي",
+	"Al Dhafra": "الظفرة",
+	"Al Ain": "العين",
+	Dubai: "دبي",
+	Sharjah: "الشارقة",
+	Ajman: "عجمان",
+	"Umm Al Quwain": "أم القيوين",
+	"Ras Al Khaimah": "رأس الخيمة",
+	Fujairah: "الفجيرة",
+};
