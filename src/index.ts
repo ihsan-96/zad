@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import qrcode from "qrcode-generator";
 import { db, ensureSchema, logEvent, sellerBySlug, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
-import { consolePage, esc, homePage, layout, mePage, orderPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
+import { consolePage, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
 import { whatsappConfigured } from "./whatsapp.ts";
 import { declineOrder, expireStaleOrders, handleOrderButton, handleSellerMessage, hostConfirm, hostNoAnswer, lastAgentOutput } from "./seller.ts";
 import { lastReaderError } from "./vision.ts";
@@ -104,24 +104,17 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	let mm = m(/^\/seller\/qr\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
-		if (!s) return html(layout("Not found", "<p>Stall not found.</p>"), 404);
+		if (!s) return html(notFoundPage("Stall"), 404);
 		const qr = qrcode(0, "M");
 		qr.addData(`${base}/s/${s.slug}`);
 		qr.make();
-		return html(
-			layout(
-				`QR · ${s.name}`,
-				`<div class="card" style="text-align:center"><h1>${esc(s.name)}</h1>${s.name_ar ? `<div style="font-size:20px">${esc(s.name_ar)}</div>` : ""}
-<div style="max-width:320px;margin:16px auto">${qr.createSvgTag({ scalable: true, margin: 2 })}</div>
-<p><b>Scan to buy again after the festival</b><br>امسح الرمز لتطلب منّا بعد المهرجان</p><p class="muted">${esc(base)}/s/${esc(s.slug)}</p></div>`,
-			),
-		);
+		return html(qrPage(s, qr.createSvgTag({ scalable: true, margin: 2 }), `${base}/s/${s.slug}`));
 	}
 
 	mm = m(/^\/s\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
-		if (!s) return html(layout("Not found", "<p>Stall not found.</p>"), 404);
+		if (!s) return html(notFoundPage("Stall"), 404);
 		const products = (
 			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(s.id).all<Product>()
 		).results;
@@ -167,7 +160,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const buyer = token ? await getOrCreateBuyer(token) : null;
 		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer?.id ?? -1).first<Order>();
 		const s = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
-		if (!o || !s || !buyer) return html(layout("Not found", "<p>Order not found.</p>"), 404);
+		if (!o || !s || !buyer) return html(notFoundPage("Order"), 404);
 		const items = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id > 0).map((i) => ({ product_id: i.product_id, qty: i.qty }));
 		const note = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id === 0).map((i) => i.name.replace(/^ملاحظة: /, "")).join(" ");
 		const r = await placeOrder(
@@ -185,7 +178,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND b.token = ?")
 			.bind(Number(mm[1]), token)
 			.first<Order>();
-		if (!o) return html(layout("Not found", "<p>Order not found.</p>"), 404);
+		if (!o) return html(notFoundPage("Order"), 404);
 		const s = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;
 		return html(orderPage(o, s, token));
 	}
@@ -273,7 +266,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	if (path === "/health") return json({ ok: true });
-	return html(layout("Not found", "<p>Page not found. <a href='/'>Home</a></p>"), 404);
+	return html(notFoundPage(), 404);
 }
 
 export default {
