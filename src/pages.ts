@@ -61,7 +61,7 @@ ${icon("search", 20)}
 <button class="btn btn-primary btn-lg" style="--h:42px"><span class="spin"></span><span class="t">Search</span></button>
 </form>
 <div class="chips"><span class="faint small">Try</span>${SUGGESTIONS.map((x) => `<button type="button" class="chip"${/[؀-ۿ]/.test(x) ? ' lang="ar" dir="rtl"' : ""}>${esc(x)}</button>`).join("")}</div>
-<div id="answer" class="answer hidden" aria-live="polite"><div class="answer-box"><div class="answer-label">${icon("sparkle", 13)}Answer</div><div class="answer-text"></div></div><div class="hits"></div></div>
+<div id="answer" class="answer hidden" aria-live="polite"><div class="answer-box"><div class="answer-label">${icon("search", 13)}Answer</div><div class="answer-text"></div></div><div class="hits"></div></div>
 <div class="facts">
 <span>${icon("wallet")}Pay the seller directly. Zad never holds your money.</span>
 <span>${icon("truck")}Courier from Al Dhafra every Thursday and Sunday</span>
@@ -181,13 +181,13 @@ ${photos.length > 1 ? `<div class="gallery">${photos.map((p) => `<img src="/medi
 <div class="grid-main">
 <div>
 <section class="panel">
-<div class="panel-head"><div><h2>Products<span class="count">${live.length}</span></h2><p>Set a quantity for each item you want.</p></div></div>
+<div class="panel-head"><div><h2>Products<span class="count">${live.length}</span></h2>${live.length ? "<p>Set a quantity for each item you want.</p>" : ""}</div></div>
 ${
-	s.claimed
+	s.claimed || !live.length
 		? ""
 		: `<div style="padding:16px 20px 0">${alert("Prices were read from a visitor's photo and may have changed. The seller confirms the final price before anything is sent, and you pay only then.", "warning", "Prices to be confirmed")}</div>`
 }
-<div${s.claimed ? "" : ' style="margin-top:8px"'}>${live.length ? live.map(product).join("") : empty("package", "No products listed yet", "Describe what you want in the note and the seller will reply with a price.")}</div>
+<div${s.claimed || !live.length ? "" : ' style="margin-top:8px"'}>${live.length ? live.map(product).join("") : empty("package", "No products listed yet", "Describe what you want in the note and the seller will reply with a price.")}</div>
 </section>
 
 <section class="panel" id="checkout">
@@ -207,7 +207,7 @@ ${
 <section class="panel">
 <div class="panel-head"><h2>Your order</h2></div>
 <div class="panel-body">
-<div id="lines" class="lines"><p class="muted small" id="noLines">No items yet. Use + next to a product.</p></div>
+<div id="lines" class="lines"><p class="muted small">${live.length ? "No items yet. Use + next to a product." : "Describe what you want in the note."}</p></div>
 <table class="sum" style="margin-top:12px">
 <tr class="sub"><td>Subtotal</td><td id="subtotal">${aed(0)}</td></tr>
 <tr class="sub"><td>Delivery${sellerPays ? "" : " (about)"}</td><td>${sellerPays ? "Paid by seller" : aed(fee)}</td></tr>
@@ -236,7 +236,7 @@ function recalc(){let sub=0,n=0,html='';qtys.forEach(i=>{const q=Math.max(0,Math
 const st=i.closest('.stepper');st.querySelector('[data-step="-1"]').disabled=q<=0;
 if(q>0){n+=q;const p=parseFloat(i.dataset.price);const line=isNaN(p)?null:p*q;if(line)sub+=line;
 html+='<div><span></span><span>'+(line==null?'Price on request':fmt(line))+'</span></div>'}});
-const L=document.getElementById('lines');L.innerHTML=html||'<p class="muted small">No items yet. Use + next to a product.</p>';
+const L=document.getElementById('lines');L.innerHTML=html||${JSON.stringify(`<p class="muted small">${live.length ? "No items yet. Use + next to a product." : "Describe what you want in the note."}</p>`)};
 let k=0;qtys.forEach(i=>{const q=+i.value;if(q>0){L.children[k].firstChild.textContent=q+' × '+i.dataset.name;k++}});
 document.getElementById('subtotal').textContent=fmt(sub);document.getElementById('total').textContent=fmt(sub+FEE);
 document.getElementById('mCount').textContent=n;document.getElementById('mTotal').textContent=fmt(sub+FEE);
