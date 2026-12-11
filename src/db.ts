@@ -75,6 +75,14 @@ const SCHEMA = [
 	)`,
 ];
 
+/** Columns added after the first deploy. Each runs once; "duplicate column" errors mean it already ran. */
+const UPGRADES = [
+	"ALTER TABLE orders ADD COLUMN host_attempts INTEGER DEFAULT 0",
+	"ALTER TABLE orders ADD COLUMN host_note TEXT",
+	"ALTER TABLE orders ADD COLUMN price_confirmed INTEGER DEFAULT 0",
+	"ALTER TABLE orders ADD COLUMN notified_via TEXT",
+];
+
 let ready: Promise<void> | null = null;
 
 export function db(): D1Database {
@@ -84,7 +92,9 @@ export function db(): D1Database {
 /** Creates tables on first use, so no migration step is needed to deploy. */
 export async function ensureSchema(): Promise<void> {
 	if (!ready) {
-		ready = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => undefined);
+		ready = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(async () => {
+			for (const u of UPGRADES) await env.DB.prepare(u).run().catch(() => undefined);
+		});
 	}
 	return ready;
 }
@@ -139,6 +149,10 @@ export interface Order {
 	status: string;
 	courier_ref: string | null;
 	created_at: string;
+	host_attempts: number;
+	host_note: string | null;
+	price_confirmed: number;
+	notified_via: string | null;
 }
 
 export interface Buyer {

@@ -13,9 +13,9 @@ import {
 	type Product,
 	type Seller,
 } from "./db.ts";
-import { deliveryFeeAed } from "./delivery.ts";
+import { arabicDay, deliveryFeeAed, nextPickupDate } from "./delivery.ts";
 import { extractStall } from "./vision.ts";
-import { sendText } from "./whatsapp.ts";
+import { sendTemplate, sendText } from "./whatsapp.ts";
 
 /** All stalls that visitors can find, with their products, in one compact text block. */
 async function indexText(): Promise<{ text: string; stalls: Seller[] }> {
@@ -198,15 +198,45 @@ export async function placeOrder(req: OrderRequest, baseUrl: string) {
 	const orderId = r!.id;
 	await logEvent("order_placed", { order_id: orderId, subtotal, items: items.length }, stall.id, buyer.id);
 
-	// Tell the seller in one message; any reply ("ok", "تمام", a price) is understood by the seller agent.
-	let notified = false;
-	if (stall.phone) {
-		const lines = allItems.map((i) => `• ${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`).join("\n");
-		notified = await sendText(
-			stall.phone,
-			`🛍️ طلب جديد #${orderId} من زائر لمهرجان ليوا (${req.emirate}):\n${lines}\nالمجموع: ${subtotal} درهم. التوصيل عن طريق مندوب يمر عليك.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`,
-		);
-	}
-	await logEvent(notified ? "seller_notified" : "host_call_needed", { order_id: orderId }, stall.id, buyer.id);
+	const via = await notifySellerOfOrder(stall, orderId, allItems, subtotal, req.emirate);
+	const notified = via !== null;
+	await db().prepare("UPDATE orders SET notified_via = ? WHERE id = ?").bind(via ?? "host", orderId).run();
+	await logEvent(notified ? "seller_notified" : "host_call_needed", { order_id: orderId, via }, stall.id, buyer.id);
 	return { orderId, buyer, subtotal, fee, notified, link: `${baseUrl}/o/${orderId}?t=${buyer.token}` };
+}
+
+/**
+ * Tells the seller about a new order. WhatsApp only allows free text within 24 hours of the seller's last message;
+ * outside that window (always, for a stall a visitor added) it needs the approved "zad_new_order" template, whose
+ * buttons come back as "confirm:<id>" / "decline:<id>". Returns how the seller was reached, or null if a host must call.
+ */
+export async function notifySellerOfOrder(
+	stall: Seller,
+	orderId: number,
+	items: OrderItem[],
+	subtotal: number,
+	emirate: string,
+): Promise<"text" | "template" | null> {
+	if (!stall.phone) return null;
+	const lines = items.map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
+	const pickup = arabicDay(nextPickupDate());
+	const recent = await db()
+		.prepare("SELECT 1 FROM messages WHERE seller_id = ? AND direction = 'in' AND created_at > datetime('now', '-23 hours') LIMIT 1")
+		.bind(stall.id)
+		.first();
+	if (recent) {
+		const ok = await sendText(
+			stall.phone,
+			`🛍️ طلب جديد #${orderId} من زبون في ${emirate}:\n${lines.map((l) => "• " + l).join("\n")}\nالمجموع ${subtotal} درهم حسب الأسعار المسجلة. المندوب يمر عليك يوم ${pickup}.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`,
+		);
+		if (ok) return "text";
+	}
+	const ok = await sendTemplate(
+		stall.phone,
+		"zad_new_order",
+		"ar",
+		[String(orderId), stall.name_ar ?? stall.name ?? "محلك", emirate, lines.join("، "), String(subtotal), pickup],
+		[`confirm:${orderId}`, `decline:${orderId}`],
+	);
+	return ok ? "template" : null;
 }

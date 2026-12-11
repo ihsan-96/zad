@@ -17,6 +17,14 @@ export function nextPickupDate(from = new Date()): string {
 	return d.toISOString().slice(0, 10);
 }
 
+const AR_DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+
+/** "الخميس 17/12" for 2026-12-17. */
+export function arabicDay(isoDate: string): string {
+	const d = new Date(`${isoDate}T00:00:00Z`);
+	return `${AR_DAYS[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
+}
+
 export function deliveryFeeAed(): number {
 	const n = Number(env.DELIVERY_FEE_AED);
 	return Number.isFinite(n) ? n : 35;

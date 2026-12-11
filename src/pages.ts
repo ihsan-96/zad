@@ -1,4 +1,5 @@
 import type { Order, OrderItem, Product, Seller } from "./db.ts";
+import { arabicDay, nextPickupDate } from "./delivery.ts";
 
 export const esc = (s: unknown) =>
 	String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -98,6 +99,7 @@ ${photos.length ? `<div style="display:flex;gap:8px;overflow:auto;margin-top:10p
 
 <form id="order" class="card">
 <h2>Order${s.claimed ? "" : " (we pass it to the seller)"}</h2>
+${s.claimed ? "" : `<p class="muted">Prices were read from a visitor's photo and may have changed. The seller confirms the final price before anything is sent, and you pay only then.</p>`}
 ${
 	live.length
 		? live
@@ -129,12 +131,13 @@ const out=document.getElementById('orderResult');if(r.error){out.textContent=r.e
 }
 
 const STATUS: Record<string, string> = {
-	pending: "Waiting for the seller to confirm",
+	pending: "Waiting for the seller to confirm the order and the price",
 	confirmed: "Confirmed by the seller",
 	booked: "Confirmed · courier booked",
 	shipped: "On the way",
 	delivered: "Delivered",
 	declined: "The seller couldn't take this order",
+	expired: "The seller didn't answer in time, so this order was closed. Nothing to pay.",
 };
 
 export function orderPage(o: Order, s: Seller, token: string) {
@@ -144,7 +147,8 @@ export function orderPage(o: Order, s: Seller, token: string) {
 		`<div class="card"><h1>Order #${o.id}</h1><p><b>${esc(STATUS[o.status] ?? o.status)}</b></p>
 <p class="muted">From <a href="/s/${esc(s.slug)}">${esc(s.name ?? "stall")}</a>${s.town ? ", " + esc(s.town) : ""}</p>
 ${items.map((i) => `<div>${i.qty} × ${esc(i.name)}${i.price_aed ? ` · AED ${i.price_aed}` : ""}</div>`).join("")}
-<p>Subtotal AED ${o.subtotal_aed} · delivery about AED ${o.delivery_fee_aed} (${o.fee_payer === "seller" ? "paid by the seller" : "paid by you"})</p>
+${o.status === "pending" ? `<p class="muted">Price to be confirmed by the seller. You don't pay anything until they confirm.</p>` : ""}
+<p>Subtotal AED ${o.subtotal_aed}${o.price_confirmed ? " (confirmed by the seller)" : ""} · delivery about AED ${o.delivery_fee_aed} (${o.fee_payer === "seller" ? "paid by the seller" : "paid by you"})</p>
 ${o.pickup_date ? `<p>Courier pickup in Al Dhafra on <b>${esc(o.pickup_date)}</b>, delivered the next day.</p>` : ""}
 <p><a href="/me/${esc(token)}">All my stalls and orders</a></p></div>`,
 	);
@@ -179,16 +183,56 @@ export function consolePage(key: string, data: { orders: any[]; messages: any[];
 <textarea name="text" rows="2" placeholder="Text the seller sent" style="margin-top:6px"></textarea>
 <input type="file" name="file" accept="image/*,audio/*" style="margin-top:6px"><button style="margin-top:6px">Send as seller</button></form>
 <pre id="simOut" style="white-space:pre-wrap"></pre></div>
-<div class="card"><h2>Orders</h2>${data.orders
+${hostQueue(key, data.orders.filter((o) => o.status === "pending"))}
+<div class="card"><h2>All orders</h2>${data.orders
 			.map(
-				(o) => `<div class="product"><div style="flex:1">#${o.id} · ${esc(o.stall)} · ${esc(o.status)}${o.seller_phone ? "" : " · <b>host must call seller</b>"}<br><span class="muted">${esc(o.items)}</span></div>
-${o.status === "pending" ? `<form method="post" action="/seller/console/confirm/${o.id}?key=${esc(key)}" style="flex:0 0 110px"><button>Confirm</button></form>` : ""}</div>`,
+				(o) => `<div class="muted">#${o.id} · ${esc(o.stall ?? o.stall_ar)} · ${esc(STATUS[o.status] ?? o.status)} · AED ${o.subtotal_aed}${o.price_confirmed ? " · price confirmed" : ""}${o.host_note ? " · " + esc(o.host_note) : ""}</div>`,
 			)
 			.join("") || "<p class='muted'>None</p>"}</div>
 <div class="card"><h2>Seller messages</h2>${data.messages.map((m) => `<div class="muted">${esc(m.created_at)} · ${esc(m.direction)} · seller ${esc(m.seller_id)}: ${esc(m.body)}</div>`).join("")}</div>
 <script>document.getElementById('sim').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);document.getElementById('simOut').textContent='…';
 const r=await fetch('/seller/console/simulate?key=${encodeURIComponent(key)}',{method:'POST',body:fd}).then(r=>r.json());document.getElementById('simOut').textContent=(r.replies||[r.error]).join('\\n\\n')}</script>`,
 	);
+}
+
+/** Pending orders a Zad host has to look after: who to call, what to say, and one tap to record the outcome. */
+function hostQueue(key: string, pending: any[]) {
+	if (!pending.length) return `<div class="card"><h2>Call queue</h2><p class="muted">Nothing waiting. 🎉</p></div>`;
+	const pickup = arabicDay(nextPickupDate());
+	const card = (o: any) => {
+		const items = (o.itemList as OrderItem[]).map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
+		const stall = o.stall_ar ?? o.stall ?? "المحل";
+		const reached =
+			o.notified_via === "template" || o.notified_via === "text"
+				? `<span class="tag ok">Seller got it on WhatsApp</span>`
+				: `<span class="tag" style="background:#fde2e1">Host must call</span>`;
+		const left = Math.max(0, 24 - (o.age_h ?? 0));
+		const script = `السلام عليكم، معك ___ من زاد. زبون من ${o.emirate ?? "الإمارات"} شاف محلك «${stall}» في مهرجان ليوا ويبي يطلب: ${items.join("، ")}. حسب الأسعار اللي عندنا المجموع ${o.subtotal_aed} درهم. هل السعر صحيح وتقدر تجهز الطلب؟ المندوب يمر عليك يوم ${pickup} ويستلم الطرد، والزبون يدفع لك مباشرة. وإذا حاب، أرسل لنا صورة أسعارك على واتساب ونحدّث محلك.`;
+		const act = (what: string) => `/seller/console/${what}/${o.id}?key=${esc(key)}`;
+		return `<div class="card" style="border:1px solid #e5ddd0">
+<div><b>#${o.id} · ${esc(o.stall ?? o.stall_ar)}</b>${o.town ? ` · ${esc(o.town)}` : ""}${o.zone ? ` · 📍 ${esc(o.zone)}` : ""} ${reached}
+${o.claimed ? "" : `<span class="tag">Visitor-added stall</span>`} <span class="tag">${left}h left · ${o.host_attempts ?? 0} call tries</span></div>
+<div class="muted" style="margin:6px 0">${items.map(esc).join("<br>")}<br>Listed total AED ${o.subtotal_aed} · buyer in ${esc(o.emirate ?? "?")}</div>
+${
+	o.seller_phone
+		? `<div class="row"><a class="tag" href="tel:+${esc(o.seller_phone)}">📞 Call +${esc(o.seller_phone)}</a> <a class="tag" href="https://wa.me/${esc(o.seller_phone)}" target="_blank">💬 WhatsApp</a></div>`
+		: `<p class="muted">No phone on file: visit the stall${o.zone ? ` (${esc(o.zone)})` : ""} or ask the festival desk.</p>`
+}
+<details style="margin:6px 0"><summary>What to say (Arabic)</summary><p dir="rtl" style="text-align:right">${esc(script)}</p></details>
+<form method="post" action="${act("confirm")}" class="row" style="margin-top:6px">
+<input name="total" type="number" step="0.5" min="0" placeholder="Final total if the price changed (AED)" style="flex:1">
+<input name="note" placeholder="Note (optional)" style="flex:1">
+<button style="flex:0 0 150px">✅ Seller confirmed</button></form>
+<div class="row" style="margin-top:6px">
+<form method="post" action="${act("noanswer")}" style="flex:1"><button class="secondary">📵 No answer</button></form>
+<form method="post" action="${act("decline")}" style="flex:1"><button class="secondary">❌ Seller declined</button></form></div>
+</div>`;
+	};
+	const urgent = pending.filter((o) => o.notified_via !== "template" && o.notified_via !== "text");
+	const waiting = pending.filter((o) => o.notified_via === "template" || o.notified_via === "text");
+	return `<div class="card"><h2>Call queue</h2><p class="muted">Orders close by themselves 24 hours after they were placed if nobody confirms. A seller who taps the WhatsApp button doesn't need a call.</p></div>
+${urgent.map(card).join("")}
+${waiting.length ? `<h3>Sent on WhatsApp, waiting for the seller</h3>${waiting.map(card).join("")}` : ""}`;
 }
 
 export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; query: string | null }) {
@@ -202,7 +246,7 @@ export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; que
 <li>لما يجيك طلب، رد بكلمة وحدة: «تمام» للتأكيد أو «لا» للاعتذار.</li>
 <li>المندوب يمر عليك يوم الخميس أو الأحد ويستلم الطرد. الزبون يدفع لك مباشرة.</li>
 </ul>
-<p class="muted">${o.whatsapp ? "رقم واتساب زاد: سيظهر هنا." : "رقم واتساب زاد قريباً. إلى ذلك الحين، كلّم مضيف زاد في منطقتك."}</p>
+<p class="muted">${o.whatsapp ? "رقم واتساب زاد (تجريبي): <a href='https://wa.me/15556430741'>+1 555 643 0741</a>" : "رقم واتساب زاد قريباً. إلى ذلك الحين، كلّم مضيف زاد في منطقتك."}</p>
 </div>
 <div class="card">
 <h2>Zad for sellers</h2>

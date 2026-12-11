@@ -3,7 +3,7 @@ import qrcode from "qrcode-generator";
 import { db, ensureSchema, logEvent, sellerBySlug, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { consolePage, esc, homePage, layout, mePage, orderPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
 import { whatsappConfigured } from "./whatsapp.ts";
-import { confirmOrder, handleSellerMessage, lastAgentOutput } from "./seller.ts";
+import { declineOrder, expireStaleOrders, handleOrderButton, handleSellerMessage, hostConfirm, hostNoAnswer, lastAgentOutput } from "./seller.ts";
 import { lastReaderError } from "./vision.ts";
 import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
 import { downloadMedia, parseWebhook, sendText } from "./whatsapp.ts";
@@ -58,10 +58,12 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 							image = d.bytes;
 							imageMime = d.mime;
 						}
-						const replies = await handleSellerMessage(
-							{ phone: msg.from, kind: msg.kind, text: msg.text, audio, image, imageMime, caption: msg.caption },
-							base,
-						);
+						const replies = msg.payload
+							? await handleOrderButton(msg.from, msg.payload, base)
+							: await handleSellerMessage(
+									{ phone: msg.from, kind: msg.kind, text: msg.text, audio, image, imageMime, caption: msg.caption },
+									base,
+								);
 						for (const r of replies) await sendText(msg.from, r);
 					} catch (e) {
 						console.error("seller message failed", e);
@@ -214,9 +216,13 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
 		const orders = (
 			await db()
-				.prepare("SELECT o.id, o.status, o.items, s.name AS stall, s.phone AS seller_phone FROM orders o JOIN sellers s ON s.id = o.seller_id ORDER BY o.id DESC LIMIT 50")
+				.prepare(
+					`SELECT o.*, s.name AS stall, s.name_ar AS stall_ar, s.phone AS seller_phone, s.claimed, s.town, s.zone, b.emirate,
+					 CAST((julianday('now') - julianday(o.created_at)) * 24 AS INTEGER) AS age_h
+					 FROM orders o JOIN sellers s ON s.id = o.seller_id JOIN buyers b ON b.id = o.buyer_id ORDER BY o.id DESC LIMIT 60`,
+				)
 				.all<any>()
-		).results.map((o) => ({ ...o, items: (JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${i.name}`).join(", ") }));
+		).results.map((o) => ({ ...o, itemList: JSON.parse(o.items) as OrderItem[] }));
 		const messages = (await db().prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 40").all<any>()).results;
 		const stats = (
 			await db().prepare("SELECT kind, COUNT(*) AS n FROM events GROUP BY kind ORDER BY n DESC").all<{ kind: string; n: number }>()
@@ -227,13 +233,18 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return html(consolePage(url.searchParams.get("key")!, { orders, messages, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }));
 	}
 
-	mm = m(/^\/seller\/console\/confirm\/(\d+)$/);
+	mm = m(/^\/seller\/console\/(confirm|decline|noanswer)\/(\d+)$/);
 	if (mm && req.method === "POST") {
 		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
-		const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(Number(mm[1])).first<Order>();
-		if (o) {
-			await confirmOrder(o.seller_id, o.id, base);
-			await logEvent("host_confirmed", { order_id: o.id }, o.seller_id, o.buyer_id);
+		const fd = await req.formData().catch(() => null);
+		const note = String(fd?.get("note") ?? "").trim().slice(0, 300) || null;
+		const totalRaw = String(fd?.get("total") ?? "").trim();
+		const orderId = Number(mm[2]);
+		if (mm[1] === "confirm") await hostConfirm(orderId, totalRaw === "" ? null : Number(totalRaw), note, base);
+		else if (mm[1] === "noanswer") await hostNoAnswer(orderId, note);
+		else {
+			const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<Order>();
+			if (o) await declineOrder(o.seller_id, o.id, note ?? "seller declined on the phone", "host");
 		}
 		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
 	}
@@ -274,5 +285,9 @@ export default {
 			console.error(e);
 			return json({ error: "Something went wrong", detail: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
 		}
+	},
+	async scheduled(_controller, _env, ctx) {
+		await ensureSchema();
+		ctx.waitUntil(expireStaleOrders().then((n) => n && console.log(`expired ${n} unanswered orders`)));
 	},
 } satisfies ExportedHandler;

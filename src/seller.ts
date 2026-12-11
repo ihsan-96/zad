@@ -305,11 +305,7 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 		case "confirm_order":
 			return confirmOrder(sellerId, a.order_id ?? 0, baseUrl);
 		case "decline_order": {
-			const r = await db()
-				.prepare("UPDATE orders SET status = 'declined', updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'")
-				.bind(a.order_id ?? 0, sellerId)
-				.run();
-			if (r.meta.changes) await logEvent("order_declined", { order_id: a.order_id, reason: a.reason }, sellerId);
+			await declineOrder(sellerId, a.order_id ?? 0, a.reason ?? null, "seller");
 			return null;
 		}
 	}
@@ -320,7 +316,7 @@ export async function confirmOrder(sellerId: number, orderId: number, baseUrl: s
 	const pickup = nextPickupDate();
 	const r = await db()
 		.prepare(
-			"UPDATE orders SET status = 'confirmed', pickup_date = ?, updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'",
+			"UPDATE orders SET status = 'confirmed', price_confirmed = 1, pickup_date = ?, updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'",
 		)
 		.bind(pickup, orderId, sellerId)
 		.run();
@@ -364,4 +360,68 @@ async function uniqueSlug(name: string, sellerId: number): Promise<string> {
 	const base = slugify(name) || "shop";
 	const taken = await db().prepare("SELECT id FROM sellers WHERE slug = ? AND id != ?").bind(base, sellerId).first();
 	return taken ? `${base}-${sellerId}` : base;
+}
+
+export async function declineOrder(sellerId: number, orderId: number, reason: string | null, by: "seller" | "host" | "timeout") {
+	const status = by === "timeout" ? "expired" : "declined";
+	const r = await db()
+		.prepare(`UPDATE orders SET status = ?, host_note = COALESCE(?, host_note), updated_at = datetime('now') WHERE id = ? AND seller_id = ? AND status = 'pending'`)
+		.bind(status, reason, orderId, sellerId)
+		.run();
+	if (r.meta.changes) await logEvent(by === "timeout" ? "order_expired" : "order_declined", { order_id: orderId, reason, by }, sellerId);
+	return Boolean(r.meta.changes);
+}
+
+/** A seller tapped "تأكيد الطلب" or "أعتذر عن الطلب" on the new-order template. Tapping also claims a visitor-added stall. */
+export async function handleOrderButton(phone: string, payload: string, baseUrl: string): Promise<string[]> {
+	const m = payload.match(/^(confirm|decline):(\d+)$/);
+	if (!m) return [];
+	const seller = await getOrCreateSeller(phone);
+	const orderId = Number(m[2]);
+	await db()
+		.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'in', 'button', ?)")
+		.bind(seller.id, payload)
+		.run();
+	const order = await db().prepare("SELECT * FROM orders WHERE id = ? AND seller_id = ?").bind(orderId, seller.id).first<Order>();
+	if (!order) return ["ما لقيت هذا الطلب عندك. إذا في مشكلة، رد هنا ومضيف زاد يتواصل معك."];
+	if (order.status !== "pending") return [`الطلب #${orderId} تم التعامل معه من قبل (${order.status}).`];
+	if (m[1] === "confirm") {
+		const msg = await confirmOrder(seller.id, orderId, baseUrl);
+		return [msg ?? "تم.", ...(seller.status === "live" ? [] : ["تقدر ترسل لنا أي وقت صورة أسعارك أو رسالة صوتية، ونحدّث محلك."])];
+	}
+	await declineOrder(seller.id, orderId, "seller tapped decline", "seller");
+	return ["ولا يهمك، بلغنا الزبون."];
+}
+
+/** Host outcomes from the console call queue. */
+export async function hostConfirm(orderId: number, finalSubtotal: number | null, note: string | null, baseUrl: string) {
+	const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<Order>();
+	if (!o || o.status !== "pending") return;
+	if (finalSubtotal !== null && Number.isFinite(finalSubtotal) && finalSubtotal >= 0) {
+		await db().prepare("UPDATE orders SET subtotal_aed = ? WHERE id = ?").bind(finalSubtotal, orderId).run();
+	}
+	await confirmOrder(o.seller_id, orderId, baseUrl);
+	await db().prepare("UPDATE orders SET host_note = ? WHERE id = ?").bind(note, orderId).run();
+	await logEvent("host_confirmed", { order_id: orderId, price_changed: finalSubtotal !== null && finalSubtotal !== o.subtotal_aed }, o.seller_id, o.buyer_id);
+}
+
+export async function hostNoAnswer(orderId: number, note: string | null) {
+	const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<Order>();
+	if (!o || o.status !== "pending") return;
+	await db()
+		.prepare("UPDATE orders SET host_attempts = host_attempts + 1, host_note = COALESCE(?, host_note), updated_at = datetime('now') WHERE id = ?")
+		.bind(note, orderId)
+		.run();
+	await logEvent("host_no_answer", { order_id: orderId, attempt: (o.host_attempts ?? 0) + 1 }, o.seller_id, o.buyer_id);
+}
+
+/** Orders nobody confirmed within 24 hours are closed, so the buyer is not left waiting. Runs from the cron trigger. */
+export async function expireStaleOrders(): Promise<number> {
+	const stale = (
+		await db()
+			.prepare("SELECT id, seller_id FROM orders WHERE status = 'pending' AND created_at < datetime('now', '-24 hours')")
+			.all<{ id: number; seller_id: number }>()
+	).results;
+	for (const o of stale) await declineOrder(o.seller_id, o.id, "no answer within 24 hours", "timeout");
+	return stale.length;
 }

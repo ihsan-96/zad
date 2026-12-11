@@ -24,6 +24,32 @@ export async function sendText(to: string, body: string): Promise<boolean> {
 	return res.ok;
 }
 
+/**
+ * Sends an approved message template. Needed to reach a seller who has not messaged Zad in the last 24 hours.
+ * Template parameters may not contain new lines, so they are flattened. Returns false (never throws) on failure.
+ */
+export async function sendTemplate(
+	to: string,
+	name: string,
+	lang: string,
+	bodyParams: string[],
+	buttonPayloads: string[] = [],
+): Promise<boolean> {
+	if (!whatsappConfigured()) return false;
+	const flat = (v: string) => v.replace(/\s+/g, " ").trim().slice(0, 900) || "-";
+	const components: any[] = [{ type: "body", parameters: bodyParams.map((t) => ({ type: "text", text: flat(t) })) }];
+	buttonPayloads.forEach((payload, index) =>
+		components.push({ type: "button", sub_type: "quick_reply", index: String(index), parameters: [{ type: "payload", payload }] }),
+	);
+	const res = await fetch(`${GRAPH}/${env.WA_PHONE_NUMBER_ID}/messages`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${env.WA_TOKEN}`, "Content-Type": "application/json" },
+		body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: { name, language: { code: lang }, components } }),
+	});
+	if (!res.ok) console.error("WhatsApp template failed", res.status, await res.text());
+	return res.ok;
+}
+
 /** Downloads a media file (voice note, photo) sent to the business number. */
 export async function downloadMedia(mediaId: string): Promise<{ bytes: ArrayBuffer; mime: string }> {
 	const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: { Authorization: `Bearer ${env.WA_TOKEN}` } });
@@ -40,6 +66,8 @@ export interface IncomingMessage {
 	text?: string;
 	mediaId?: string;
 	caption?: string;
+	/** Set when the seller taps a quick-reply button on a template, e.g. "confirm:12". */
+	payload?: string;
 }
 
 /** Extracts messages from a WhatsApp webhook payload. */
@@ -52,6 +80,8 @@ export function parseWebhook(payload: any): IncomingMessage[] {
 				else if (m.type === "audio") out.push({ from: m.from, kind: "audio", mediaId: m.audio?.id });
 				else if (m.type === "image")
 					out.push({ from: m.from, kind: "image", mediaId: m.image?.id, caption: m.image?.caption });
+				else if (m.type === "button")
+					out.push({ from: m.from, kind: "text", text: m.button?.text, payload: m.button?.payload });
 				else if (m.type === "interactive")
 					out.push({
 						from: m.from,
