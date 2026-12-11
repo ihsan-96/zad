@@ -162,12 +162,13 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 		if (!seller.name && (x.stall_name || x.stall_name_ar)) {
 			await db()
 				.prepare("UPDATE sellers SET name = ?, name_ar = ?, about = COALESCE(about, ?), instagram = COALESCE(instagram, ?), slug = COALESCE(slug, ?) WHERE id = ?")
-				.bind(x.stall_name ?? x.stall_name_ar, x.stall_name_ar, x.about, x.instagram, `${slugify(x.stall_name ?? "shop")}-${seller.id}`, seller.id)
+				.bind(x.stall_name ?? x.stall_name_ar, x.stall_name_ar, x.about, x.instagram, await uniqueSlug(x.stall_name ?? "shop", seller.id), seller.id)
 				.run();
 		}
 		const added: string[] = [];
 		for (const [i, p] of x.products.entries()) {
-			const status = p.price_aed && p.unit ? "live" : "draft";
+			const status = p.price_aed ? "live" : "draft";
+			if (p.price_aed && !p.unit) p.unit = "piece";
 			await db()
 				.prepare("INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, description, photo_key, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
 				.bind(seller.id, p.name_ar, p.name_en, p.unit, p.price_aed, p.description, x.products.length === 1 || i === 0 ? key : null, status)
@@ -252,7 +253,7 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			const s = await sellerById(sellerId);
 			let slug = s?.slug;
 			if (!slug && (a.name_en || a.name)) {
-				slug = `${slugify(a.name_en || a.name || "shop")}-${sellerId}`;
+				slug = await uniqueSlug(a.name_en || a.name || "shop", sellerId);
 			}
 			await db()
 				.prepare(
@@ -266,7 +267,7 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			const existing = owned(a.product_id);
 			if (existing) {
 				const price = a.price_aed ?? existing.price_aed;
-				const unit = a.unit ?? existing.unit;
+				const unit = a.unit ?? existing.unit ?? (price ? "piece" : null);
 				const status = existing.status === "draft" && price && unit ? "live" : existing.status;
 				await db()
 					.prepare(
@@ -276,7 +277,8 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 					.bind(a.name_ar ?? null, a.name_en ?? null, unit, price, a.stock ?? null, a.description ?? null, status, existing.id)
 					.run();
 			} else {
-				const status = a.price_aed && a.unit ? "live" : "draft";
+				if (a.price_aed && !a.unit) a.unit = "piece";
+				const status = a.price_aed ? "live" : "draft";
 				await db()
 					.prepare(
 						"INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, stock, description, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -356,4 +358,10 @@ async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | 
 	return `🎉 متجرك جاهز: ${baseUrl}/s/${s.slug}
 رمز QR للطباعة عند البسطة: ${baseUrl}/seller/qr/${s.slug}
 أي زائر يمسح الرمز يقدر يطلب منك بعد ما يرجع بيته.`;
+}
+
+async function uniqueSlug(name: string, sellerId: number): Promise<string> {
+	const base = slugify(name) || "shop";
+	const taken = await db().prepare("SELECT id FROM sellers WHERE slug = ? AND id != ?").bind(base, sellerId).first();
+	return taken ? `${base}-${sellerId}` : base;
 }
