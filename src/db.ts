@@ -65,6 +65,21 @@ const SCHEMA = [
 		body TEXT,
 		created_at TEXT DEFAULT (datetime('now'))
 	)`,
+	`CREATE TABLE IF NOT EXISTS feedback (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		role TEXT,
+		about TEXT,
+		tried TEXT,
+		easy INTEGER,
+		would_use TEXT,
+		worked TEXT,
+		confusing TEXT,
+		missing TEXT,
+		contact TEXT,
+		quote_ok INTEGER DEFAULT 0,
+		lang TEXT,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
 	`CREATE TABLE IF NOT EXISTS events (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		kind TEXT NOT NULL,
@@ -81,6 +96,9 @@ const UPGRADES = [
 	"ALTER TABLE orders ADD COLUMN host_note TEXT",
 	"ALTER TABLE orders ADD COLUMN price_confirmed INTEGER DEFAULT 0",
 	"ALTER TABLE orders ADD COLUMN notified_via TEXT",
+	// Secret link for the seller's web chat (the web twin of the WhatsApp channel).
+	"ALTER TABLE sellers ADD COLUMN web_key TEXT",
+	"CREATE UNIQUE INDEX IF NOT EXISTS sellers_web_key ON sellers(web_key)",
 ];
 
 let ready: Promise<void> | null = null;
@@ -114,6 +132,7 @@ export interface Seller {
 	lang: string;
 	fee_payer: string;
 	status: string;
+	web_key: string | null;
 }
 
 export interface Product {
@@ -172,6 +191,11 @@ export async function sellerByPhone(phone: string) {
 
 export async function sellerBySlug(slug: string) {
 	return db().prepare("SELECT * FROM sellers WHERE slug = ?").bind(slug).first<Seller>();
+}
+
+export async function sellerByWebKey(key: string) {
+	if (!/^[0-9a-f]{24,64}$/.test(key)) return null;
+	return db().prepare("SELECT * FROM sellers WHERE web_key = ?").bind(key).first<Seller>();
 }
 
 export async function sellerById(id: number) {

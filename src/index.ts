@@ -1,9 +1,21 @@
 import { env } from "cloudflare:workers";
 import qrcode from "qrcode-generator";
-import { db, ensureSchema, logEvent, sellerBySlug, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
+import { db, ensureSchema, logEvent, productsFor, sellerBySlug, sellerByWebKey, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { consolePage, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
 import { whatsappConfigured } from "./whatsapp.ts";
-import { declineOrder, expireStaleOrders, handleOrderButton, handleSellerMessage, hostConfirm, hostNoAnswer, lastAgentOutput } from "./seller.ts";
+import {
+	createWebSeller,
+	declineOrder,
+	expireStaleOrders,
+	handleOrderButton,
+	handleSellerMessage,
+	hostConfirm,
+	hostNoAnswer,
+	lastAgentOutput,
+	pendingOrders,
+} from "./seller.ts";
+import { sellerChatPage, sellerChatStartPage, type ChatMessage } from "./sellerChat.ts";
+import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
 import { lastReaderError } from "./vision.ts";
 import { langCookie, pickLang, t, withLang, type Lang } from "./i18n.ts";
 import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
@@ -60,7 +72,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 							imageMime = d.mime;
 						}
 						const replies = msg.payload
-							? await handleOrderButton(msg.from, msg.payload, base)
+							? await handleOrderButton({ phone: msg.from }, msg.payload, base)
 							: await handleSellerMessage(
 									{ phone: msg.from, kind: msg.kind, text: msg.text, audio, image, imageMime, caption: msg.caption },
 									base,
@@ -198,6 +210,81 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return html(mePage(buyer.token, stalls, orders));
 	}
 
+	// ---- Tester feedback ----
+	if (path === "/feedback" && req.method === "GET") {
+		return html(feedbackPage(url.searchParams.get("as"), url.searchParams.has("done")));
+	}
+	if (path === "/feedback" && req.method === "POST") {
+		const fd = await req.formData();
+		const err = await saveFeedback(fd);
+		if (err) return html(feedbackPage(String(fd.get("role") ?? ""), false, err), 400);
+		return Response.redirect(`${base}/feedback?done=1`, 303);
+	}
+
+	// ---- Seller web chat: the web twin of the WhatsApp channel, behind a secret link ----
+	if (path === "/seller/chat" && req.method === "GET") return html(sellerChatStartPage());
+	if (path === "/seller/chat" && req.method === "POST") {
+		const fd = await req.formData().catch(() => null);
+		if (fd?.get("website")) return Response.redirect(`${base}/seller`, 303);
+		const s = await createWebSeller();
+		return Response.redirect(`${base}/seller/chat/${s.web_key}?new=1`, 303);
+	}
+	mm = m(/^\/seller\/chat\/([0-9a-f]+)(\/send|\/order\/(confirm|decline)\/(\d+))?$/);
+	if (mm) {
+		const s = await sellerByWebKey(mm[1]);
+		if (!s) return html(notFoundPage(), 404);
+		if (!mm[2] && req.method === "GET") {
+			const messages = (
+				await db()
+					.prepare("SELECT * FROM (SELECT direction, kind, body, created_at, id FROM messages WHERE seller_id = ? ORDER BY id DESC LIMIT 80) ORDER BY id")
+					.bind(s.id)
+					.all<ChatMessage>()
+			).results;
+			return html(
+				sellerChatPage({
+					seller: s,
+					key: mm[1],
+					messages,
+					orders: await pendingOrders(s.id),
+					products: await productsFor(s.id, true),
+					base,
+					fresh: url.searchParams.has("new"),
+				}),
+			);
+		}
+		if (mm[2] === "/send" && req.method === "POST") {
+			const fd = await req.formData();
+			const file = fd.get("file") as unknown as File | null;
+			const hasFile = Boolean(file && typeof file !== "string" && file.size > 0);
+			if (hasFile && file!.size > MAX_UPLOAD) return json({ error: t("err.photoBig") }, 400);
+			const isAudio = hasFile && (file!.type.startsWith("audio/") || /\.(webm|m4a|ogg|mp3|wav|opus)$/i.test(file!.name));
+			const text = String(fd.get("text") ?? "").slice(0, 2000);
+			if (!hasFile && !text.trim()) return json({ error: t("chat.empty") }, 400);
+			const bytes = hasFile ? await file!.arrayBuffer() : undefined;
+			const replies = await handleSellerMessage(
+				{
+					sellerId: s.id,
+					kind: hasFile ? (isAudio ? "audio" : "image") : "text",
+					text,
+					audio: isAudio ? bytes : undefined,
+					image: hasFile && !isAudio ? bytes : undefined,
+					imageMime: hasFile && !isAudio ? file!.type || "image/jpeg" : undefined,
+					caption: hasFile ? text || undefined : undefined,
+				},
+				base,
+			);
+			ctx.waitUntil(logEvent("web_seller_message", { kind: hasFile ? (isAudio ? "audio" : "image") : "text" }, s.id));
+			return json({ replies });
+		}
+		if (mm[3] && req.method === "POST") {
+			const replies = await handleOrderButton({ sellerId: s.id }, `${mm[3]}:${mm[4]}`, base);
+			for (const r of replies)
+				await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(s.id, r).run();
+			return Response.redirect(`${base}/seller/chat/${mm[1]}`, 303);
+		}
+		return new Response("method not allowed", { status: 405 });
+	}
+
 	// ---- Seller side: everything for sellers and Zad hosts lives under /seller ----
 	if (path === "/seller" || path === "/seller/") {
 		const slug = url.searchParams.get("stall");
@@ -224,7 +311,15 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const money = await db()
 			.prepare("SELECT COUNT(*) AS orders, COALESCE(SUM(subtotal_aed),0) AS aed FROM orders WHERE status IN ('confirmed','booked','shipped','delivered')")
 			.first<{ orders: number; aed: number }>();
-		return html(consolePage(url.searchParams.get("key")!, { orders, messages, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }));
+		const feedbackHtml = feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
+		return html(
+			consolePage(url.searchParams.get("key")!, { orders, messages, feedbackHtml, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }),
+		);
+	}
+
+	if (path === "/seller/console/feedback.json") {
+		if (!isAdmin(url)) return json({ error: "forbidden" }, 403);
+		return json(await recentFeedback(500));
 	}
 
 	mm = m(/^\/seller\/console\/(confirm|decline|noanswer)\/(\d+)$/);

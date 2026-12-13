@@ -7,6 +7,7 @@ import {
 	productsFor,
 	sellerById,
 	sellerByPhone,
+	randomToken,
 	slugify,
 	type Order,
 	type OrderItem,
@@ -15,15 +16,17 @@ import {
 } from "./db.ts";
 import { bookCourier, nextPickupDate, runSummary } from "./delivery.ts";
 
-export interface SellerInput {
-	phone: string;
+/** Who is talking: a WhatsApp number, or a seller already known from the web chat link. */
+export type SellerWho = { phone: string; sellerId?: undefined } | { sellerId: number; phone?: undefined };
+
+export type SellerInput = SellerWho & {
 	kind: "text" | "audio" | "image" | "other";
 	text?: string;
 	audio?: ArrayBuffer;
 	image?: ArrayBuffer;
 	imageMime?: string;
 	caption?: string;
-}
+};
 
 interface Action {
 	type: "set_shop" | "upsert_product" | "set_stock" | "remove_product" | "confirm_order" | "decline_order";
@@ -88,7 +91,38 @@ async function getOrCreateSeller(phone: string): Promise<Seller> {
 	return s;
 }
 
-async function pendingOrders(sellerId: number) {
+async function sellerFor(who: SellerWho): Promise<Seller> {
+	if (who.sellerId !== undefined) {
+		const s = await sellerById(who.sellerId);
+		if (!s) throw new Error("seller not found");
+		return s;
+	}
+	return getOrCreateSeller(who.phone);
+}
+
+/** A web-only seller: no WhatsApp number, reached through a secret link. */
+export async function createWebSeller(): Promise<Seller> {
+	const key = randomToken(16);
+	const r = await db()
+		.prepare("INSERT INTO sellers (phone, claimed, source, web_key) VALUES (NULL, 1, 'web', ?) RETURNING id")
+		.bind(key)
+		.first<{ id: number }>();
+	await logEvent("seller_joined", { via: "web" }, r!.id);
+	return (await sellerById(r!.id))!;
+}
+
+/** The seller's secret web chat link, made on first request. */
+export async function webLink(sellerId: number, baseUrl: string): Promise<string> {
+	const s = await sellerById(sellerId);
+	let key = s?.web_key;
+	if (!key) {
+		key = randomToken(16);
+		await db().prepare("UPDATE sellers SET web_key = ? WHERE id = ?").bind(key, sellerId).run();
+	}
+	return `${baseUrl}/seller/chat/${key}`;
+}
+
+export async function pendingOrders(sellerId: number) {
 	const r = await db()
 		.prepare(
 			`SELECT o.*, b.emirate AS emirate FROM orders o JOIN buyers b ON b.id = o.buyer_id
@@ -143,7 +177,7 @@ Include one action for every product, price, stock change or order decision in t
 export const lastAgentOutput: { value: unknown } = { value: null };
 
 export async function handleSellerMessage(input: SellerInput, baseUrl: string): Promise<string[]> {
-	const seller = await getOrCreateSeller(input.phone);
+	const seller = await sellerFor(input);
 	const replies: string[] = [];
 	let text = input.text?.trim() ?? "";
 	let draftNote = "";
@@ -188,6 +222,13 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 		.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'in', ?, ?)")
 		.bind(seller.id, input.kind, text || (draftNote ? "[photo]" : ""))
 		.run();
+
+	// "link" / "رابط": the seller wants to manage the shop from a browser too.
+	if (input.kind === "text" && /^(web|link|web link|website|رابط|الرابط|رابط الموقع|الموقع)[\s.!؟?]*$/i.test(text)) {
+		const reply = `هذا رابط محلك على الإنترنت، تقدر تسوي فيه كل شي تسويه هنا في واتساب. لا تشاركه مع أحد:\n${await webLink(seller.id, baseUrl)}`;
+		await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(seller.id, reply).run();
+		return [reply];
+	}
 
 	const products = await productsFor(seller.id, true);
 	const orders = await pendingOrders(seller.id);
@@ -353,7 +394,8 @@ async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | 
 	await logEvent("seller_live", {}, sellerId);
 	return `🎉 متجرك جاهز: ${baseUrl}/s/${s.slug}
 رمز QR للطباعة عند البسطة: ${baseUrl}/seller/qr/${s.slug}
-أي زائر يمسح الرمز يقدر يطلب منك بعد ما يرجع بيته.`;
+أي زائر يمسح الرمز يقدر يطلب منك بعد ما يرجع بيته.
+تبي تدير محلك من المتصفح بعد؟ اكتب «رابط».`;
 }
 
 async function uniqueSlug(name: string, sellerId: number): Promise<string> {
@@ -373,10 +415,10 @@ export async function declineOrder(sellerId: number, orderId: number, reason: st
 }
 
 /** A seller tapped "تأكيد الطلب" or "أعتذر عن الطلب" on the new-order template. Tapping also claims a visitor-added stall. */
-export async function handleOrderButton(phone: string, payload: string, baseUrl: string): Promise<string[]> {
+export async function handleOrderButton(who: SellerWho, payload: string, baseUrl: string): Promise<string[]> {
 	const m = payload.match(/^(confirm|decline):(\d+)$/);
 	if (!m) return [];
-	const seller = await getOrCreateSeller(phone);
+	const seller = await sellerFor(who);
 	const orderId = Number(m[2]);
 	await db()
 		.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'in', 'button', ?)")

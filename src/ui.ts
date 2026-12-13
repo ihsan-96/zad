@@ -47,6 +47,10 @@ const ICONS: Record<string, string> = {
 	grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
 	external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 	copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+	mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/>',
+	send: '<path d="m22 2-7 20-4-9-9-4 20-7z"/><path d="M22 2 11 13"/>',
+	paperclip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+	stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
 	minus: '<path d="M5 12h14"/>',
 	plus: '<path d="M12 5v14M5 12h14"/>',
 	github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.1-1.3-.3-2.5-1-3.5.3-1.2.3-2.4 0-3.5 0 0-1 0-3 1.5a10.3 10.3 0 0 0-5.5 0C7.5 2 6.5 2 6.5 2c-.3 1.1-.3 2.3 0 3.5a5.4 5.4 0 0 0-1 3.5c0 3.5 3 5.5 6 5.5-.4.5-.7 1-.8 1.6-.2.6-.2 1.3-.2 1.9v4"/><path d="M9 18c-4.5 2-5-2-7-2"/>',
@@ -564,7 +568,7 @@ ${langMenu(langs)}
 ${body}
 <footer class="foot"><div class="foot-in">
 <span>${t("foot.built")}</span>
-<span class="cluster" style="gap:18px"><a href="/seller">${t("nav.sellers")}</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}${t("foot.source")}</a></span>
+<span class="cluster" style="gap:18px"><a href="/feedback">${t("fb.link")}</a><a href="/seller">${t("nav.sellers")}</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}${t("foot.source")}</a></span>
 </div></footer>
 <script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></body></html>`;
 }

@@ -379,6 +379,7 @@ ${o.status === "pending" ? `<div style="margin-bottom:14px">${alert(esc(t("order
 </section>
 
 <div class="cluster" style="margin-top:20px"><a class="btn btn-secondary" href="/me/${esc(token)}">${icon("star")}${esc(t("order.all"))}</a><a class="btn btn-ghost" href="/s/${esc(s.slug)}">${icon("store")}${esc(t("order.visit"))}</a></div>
+<div style="margin-top:20px">${alert(`${esc(t("fb.orderAsk"))} <a href="/feedback?as=visitor">${esc(t("fb.link"))}</a>`, "info")}</div>
 </main>`,
 		{ nav: "me" },
 	);
@@ -461,7 +462,7 @@ const EVENT_LABELS: Record<string, string> = {
 
 const humanize = (k: string) => EVENT_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-export function consolePage(key: string, data: { orders: any[]; messages: any[]; stats: any }) {
+export function consolePage(key: string, data: { orders: any[]; messages: any[]; stats: any; feedbackHtml?: string }) {
 	const k = encodeURIComponent(key);
 	const all = (data.stats ?? {}) as Record<string, number | null>;
 	const headline = Object.keys(STAT_LABELS).map((name) => [name, all[name] ?? 0] as const);
@@ -498,6 +499,7 @@ ${data.orders
 		: empty("inbox", esc(t("con.noOrders")))
 }
 </section>
+${data.feedbackHtml ?? ""}
 </div>
 
 <aside>
@@ -611,6 +613,7 @@ export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; que
 				? `<a class="btn btn-primary btn-lg" href="${wa}">${icon("message", 18)}${esc(t("sel.wa"))}</a><span class="faint small"><bdi dir="ltr">+1 555 643 0741</bdi> · ${esc(t("sel.waTest"))}</span>`
 				: `<span class="badge badge-neutral">${esc(t("sel.soon"))}</span><span class="muted small">${esc(t("sel.soonBody"))}</span>`
 		}</div>
+<div class="cluster" style="margin-top:12px"><a class="btn btn-secondary" href="/seller/chat">${icon("globe", 16)}${esc(t("sel.web"))}</a><span class="faint small">${esc(t("sel.webSub"))}</span></div>
 </div>
 <div class="panel"><div class="panel-head"><h2>${esc(t("sel.howTitle"))}</h2></div><div class="panel-body">
 <ol class="steps">
