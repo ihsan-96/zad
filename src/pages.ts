@@ -608,12 +608,12 @@ export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; que
 <div class="eyebrow">${esc(t("sel.eyebrow"))}</div>
 <h1 style="margin-top:10px">${esc(t("sel.h1"))}</h1>
 <p class="lead">${esc(t("sel.lead"))}</p>
-<div class="cluster" style="margin-top:22px">${
-			o.whatsapp
-				? `<a class="btn btn-primary btn-lg" href="${wa}">${icon("message", 18)}${esc(t("sel.wa"))}</a><span class="faint small"><bdi dir="ltr">+1 555 643 0741</bdi> · ${esc(t("sel.waTest"))}</span>`
-				: `<span class="badge badge-neutral">${esc(t("sel.soon"))}</span><span class="muted small">${esc(t("sel.soonBody"))}</span>`
-		}</div>
-<div class="cluster" style="margin-top:12px"><a class="btn btn-secondary" href="/seller/chat">${icon("globe", 16)}${esc(t("sel.web"))}</a><span class="faint small">${esc(t("sel.webSub"))}</span></div>
+<div class="cluster" style="margin-top:22px"><a class="btn btn-primary btn-lg" href="/join">${icon("store", 18)}${esc(t("sel.create"))}</a><a class="btn btn-secondary btn-lg" href="/seller/shop">${esc(t("sel.mine"))}</a></div>
+${
+	o.whatsapp
+		? `<p class="faint small" style="margin-top:12px">${esc(t("sel.orWa"))} <a href="${wa}"><bdi dir="ltr">+1 555 643 0741</bdi></a> (${esc(t("sel.waTest"))})</p>`
+		: ""
+}
 </div>
 <div class="panel"><div class="panel-head"><h2>${esc(t("sel.howTitle"))}</h2></div><div class="panel-body">
 <ol class="steps">

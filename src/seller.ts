@@ -100,15 +100,39 @@ async function sellerFor(who: SellerWho): Promise<Seller> {
 	return getOrCreateSeller(who.phone);
 }
 
-/** A web-only seller: no WhatsApp number, reached through a secret link. */
-export async function createWebSeller(): Promise<Seller> {
+/**
+ * Sign-up from /join. A new number gets a new shop. A number we already know from a stall a visitor added
+ * (not yet claimed by anyone) is claimed by the seller. A number that already has an active shop is refused,
+ * since we cannot check who is typing it: the seller gets the link on WhatsApp or from a host instead.
+ */
+export async function signUpSeller(v: { name: string; phone: string; town: string | null; sells: string[] }): Promise<{ key?: string; taken?: boolean }> {
+	const existing = await sellerByPhone(v.phone);
 	const key = randomToken(16);
+	const isAr = /[\u0600-\u06FF]/.test(v.name);
+	if (existing) {
+		if (existing.claimed) {
+			await logEvent("signup_taken", {}, existing.id);
+			return { taken: true };
+		}
+		await db()
+			.prepare(
+				`UPDATE sellers SET claimed = 1, web_key = ?, wants_after = 'yes', sells = ?, town = COALESCE(?, town),
+				 name = COALESCE(name, ?), name_ar = COALESCE(name_ar, ?) WHERE id = ?`,
+			)
+			.bind(key, v.sells.join(","), v.town, isAr ? null : v.name, isAr ? v.name : null, existing.id)
+			.run();
+		await logEvent("seller_claimed", { via: "join" }, existing.id);
+		return { key };
+	}
 	const r = await db()
-		.prepare("INSERT INTO sellers (phone, claimed, source, web_key) VALUES (NULL, 1, 'web', ?) RETURNING id")
-		.bind(key)
+		.prepare(
+			"INSERT INTO sellers (phone, name, name_ar, town, claimed, source, web_key, wants_after, sells) VALUES (?, ?, ?, ?, 1, 'join', ?, 'yes', ?) RETURNING id",
+		)
+		.bind(v.phone, v.name, isAr ? v.name : null, v.town, key, v.sells.join(","))
 		.first<{ id: number }>();
-	await logEvent("seller_joined", { via: "web" }, r!.id);
-	return (await sellerById(r!.id))!;
+	await db().prepare("UPDATE sellers SET slug = ? WHERE id = ?").bind(await uniqueSlug(v.name, r!.id), r!.id).run();
+	await logEvent("seller_joined", { via: "join", sells: v.sells, town: v.town }, r!.id);
+	return { key };
 }
 
 /** The seller's secret web chat link, made on first request. */
@@ -119,7 +143,7 @@ export async function webLink(sellerId: number, baseUrl: string): Promise<string
 		key = randomToken(16);
 		await db().prepare("UPDATE sellers SET web_key = ? WHERE id = ?").bind(key, sellerId).run();
 	}
-	return `${baseUrl}/seller/chat/${key}`;
+	return `${baseUrl}/seller/shop/${key}`;
 }
 
 export async function pendingOrders(sellerId: number) {
@@ -382,7 +406,7 @@ export async function confirmOrder(sellerId: number, orderId: number, baseUrl: s
 	return `✅ الطلب #${orderId} مؤكد. الاستلام يوم ${pickup}${together}. جهّز الطرد وسيمر المندوب.`;
 }
 
-async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | null> {
+export async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | null> {
 	const s = await sellerById(sellerId);
 	if (!s || s.status === "live" || !s.name || !s.slug) return null;
 	const live = await db()

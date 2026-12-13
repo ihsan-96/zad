@@ -99,6 +99,9 @@ const UPGRADES = [
 	// Secret link for the seller's web chat (the web twin of the WhatsApp channel).
 	"ALTER TABLE sellers ADD COLUMN web_key TEXT",
 	"CREATE UNIQUE INDEX IF NOT EXISTS sellers_web_key ON sellers(web_key)",
+	// Sign-up answers: does the seller want to keep selling after the festival, and what they sell.
+	"ALTER TABLE sellers ADD COLUMN wants_after TEXT",
+	"ALTER TABLE sellers ADD COLUMN sells TEXT",
 ];
 
 let ready: Promise<void> | null = null;
@@ -133,6 +136,8 @@ export interface Seller {
 	fee_payer: string;
 	status: string;
 	web_key: string | null;
+	wants_after: string | null;
+	sells: string | null;
 }
 
 export interface Product {

@@ -402,6 +402,22 @@ input[type=file]::file-selector-button:hover{background:var(--subtle)}
 body.has-bar{padding-bottom:80px}
 }
 
+/* bottom tab bar (phones) */
+.tabbar{display:none}
+@media (max-width:720px){
+body.has-tabs .topbar .nav{display:none}
+body.has-tabs .langs{margin-inline-start:auto}
+.tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:35;background:rgba(255,255,255,.97);backdrop-filter:blur(8px);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+.tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding:6px 2px;color:var(--text-3);font-size:11.5px;font-weight:500;line-height:1.2;text-align:center}
+.tabbar a:hover{text-decoration:none;color:var(--text)}
+.tabbar a[aria-current=page]{color:var(--brand)}
+.tabbar a[aria-current=page]::before{content:"";position:absolute;top:0;left:28%;right:28%;height:2px;border-radius:2px;background:var(--brand)}
+.tabbar .dot{position:absolute;top:4px;inset-inline-start:calc(50% + 5px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;font-weight:600;display:grid;place-items:center}
+body.has-tabs{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+body.has-tabs .mobilebar{bottom:calc(58px + env(safe-area-inset-bottom))}
+body.has-tabs.has-bar{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+}
+
 /* order timeline */
 .track{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin:4px 0 0;padding:0;list-style:none}
 .track li{position:relative;text-align:center;font-size:12.5px;color:var(--text-3);padding-top:32px}
@@ -495,7 +511,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelect
 const T=window.ZAD_T||{};const tr=(k,v)=>{let s=T[k]||k;for(const n in (v||{}))s=s.split('{'+n+'}').join(v[n]);return s};
 const zadToken=()=>localStorage.getItem('zadToken');
 const setToken=t=>{if(t)localStorage.setItem('zadToken',t)};
-const meLink=document.getElementById('meLink');if(meLink)meLink.href='/me/'+(zadToken()||'new');
+document.querySelectorAll('#meLink,[data-id=meLink]').forEach(a=>a.href='/me/'+(zadToken()||'new'));
 function busy(b,on,label){if(!b)return;b.disabled=on;b.setAttribute('aria-busy',on?'true':'false');if(label!=null){const t=b.querySelector('.t');if(t)t.textContent=label}}
 function toast(msg){let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2400)}
 `;
@@ -512,10 +528,51 @@ export interface ShellOpts {
 	description?: string;
 	/** Translated strings the page's scripts need (see clientStrings in i18n.ts). */
 	clientStrings?: Record<string, string>;
+	/** Navigation items: the top nav on desktop and the bottom tab bar on phones. Defaults to the visitor items. */
+	tabs?: Tab[];
+	/** A focused step (sign-up): no navigation, so the one action on the page stands out. */
+	focus?: boolean;
+	/** Where the logo points. */
+	home?: string;
+}
+
+export interface Tab {
+	href: string;
+	icon: string;
+	label: string;
+	current?: boolean;
+	/** A count shown on the tab, e.g. orders waiting. */
+	badge?: number;
+	id?: string;
+}
+
+function tabsFor(o: ShellOpts): Tab[] | null {
+	if (o.focus || o.area === "console") return null;
+	if (o.tabs) return o.tabs;
+	if (o.area === "seller") return null;
+	return [
+		{ href: "/", icon: "search", label: t("nav.search"), current: o.nav === "search" },
+		{ href: "/me", icon: "star", label: t("nav.me"), current: o.nav === "me", id: "meLink" },
+		{ href: "/seller", icon: "store", label: t("nav.sellers"), current: o.nav === "sellers" },
+	];
+}
+
+function tabBar(tabs: Tab[]) {
+	return `<nav class="tabbar" aria-label="${t("nav.main")}">${tabs
+		.map(
+			(x) =>
+				`<a href="${esc(x.href)}"${x.current ? ' aria-current="page"' : ""}${x.id ? ` data-id="${x.id}"` : ""}>${icon(x.icon, 22)}<span>${esc(x.label)}</span>${x.badge ? `<b class="dot">${x.badge}</b>` : ""}</a>`,
+		)
+		.join("")}</nav>`;
 }
 
 function navFor(o: ShellOpts) {
 	const cur = (k: string) => (o.nav === k ? ' aria-current="page"' : "");
+	if (o.focus) return `<span style="margin-inline-start:auto"></span>`;
+	if (o.tabs)
+		return `<nav class="nav" aria-label="${t("nav.main")}">${o.tabs
+			.map((x) => `<a href="${esc(x.href)}"${x.current ? ' aria-current="page"' : ""}>${icon(x.icon)}<span>${esc(x.label)}</span>${x.badge ? `<b class="count">${x.badge}</b>` : ""}</a>`)
+			.join("")}</nav>`;
 	if (o.area === "console") {
 		const k = encodeURIComponent(o.consoleKey ?? "");
 		return `<nav class="nav" aria-label="${t("nav.main")}">
@@ -548,6 +605,7 @@ export function shell(title: string, body: string, o: ShellOpts = {}) {
 	// Seller pages and the console are written in English and Arabic only.
 	const langs = o.area === "seller" || o.area === "console" ? ["en", "ar"] : undefined;
 	const l = lang();
+	const tabs = tabsFor(o);
 	return `<!doctype html><html lang="${l}" dir="${dir()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)}</title>
@@ -557,10 +615,10 @@ ${(langs ?? LANG_CODES).map((c) => `<link rel="alternate" hreflang="${c}" href="
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239a3b16'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3E%D8%B2%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${fontsHref()}">
-<style>${CSS}</style></head><body>
+<style>${CSS}</style></head><body${tabs ? ' class="has-tabs"' : ""}>
 <a class="sr skip" href="#main">${t("a11y.skip")}</a>
 <header class="topbar"><div class="topbar-in">
-<a class="logo" href="${o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
+<a class="logo" href="${o.home ? esc(o.home) : o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
 ${navFor(o)}
 ${langMenu(langs)}
 </div></header>
@@ -570,5 +628,6 @@ ${body}
 <span>${t("foot.built")}</span>
 <span class="cluster" style="gap:18px"><a href="/feedback">${t("fb.link")}</a><a href="/seller">${t("nav.sellers")}</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}${t("foot.source")}</a></span>
 </div></footer>
+${tabs ? tabBar(tabs) : ""}
 <script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></body></html>`;
 }
