@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import qrcode from "qrcode-generator";
-import { db, ensureSchema, logEvent, normalisePhone, productsFor, sellerBySlug, sellerByWebKey, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
-import { consolePage, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
+import { cleanText, db, ensureSchema, logEvent, normalisePhone, productsFor, sellerBySlug, sellerByWebKey, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
+import { consolePage, signInHelpPanel, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
 import { whatsappConfigured } from "./whatsapp.ts";
 import {
 	declineOrder,
@@ -15,7 +15,8 @@ import {
 	signUpSeller,
 } from "./seller.ts";
 import { shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
-import { joinLaterPage, joinPage, joinShopPage, LATER_REASONS, SELLS, TOWNS } from "./join.ts";
+import { codePage, joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, loginPage, SELLS, TOWNS } from "./join.ts";
+import { checkLoginCode, readFreeText, sendLoginCode, signInHelp } from "./signin.ts";
 import { esc } from "./ui.ts";
 import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
 import { lastReaderError } from "./vision.ts";
@@ -245,14 +246,20 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			name: String(fd.get("name") ?? "").trim().slice(0, 60),
 			phone: String(fd.get("phone") ?? "").trim(),
 			town: String(fd.get("town") ?? ""),
+			townOther: cleanText(fd.get("town_other")),
 			sells: fd.getAll("sells").map(String).filter((x) => (SELLS as readonly string[]).includes(x)),
+			sellsOther: cleanText(fd.get("sells_other")),
 		};
 		const phone = normalisePhone(v.phone);
 		if (!v.name) return html(joinShopPage(v, esc(t("join.errName"))), 400);
 		if (!phone || !/^9715\d{8}$/.test(phone)) return html(joinShopPage(v, esc(t("join.errPhone"))), 400);
 		const town = (TOWNS as readonly string[]).includes(v.town) && v.town !== "other" ? v.town : null;
 		const r = await signUpSeller({ name: v.name, phone, town, sells: v.sells });
-		if (r.taken) return html(joinShopPage(v, esc(t("join.errTaken"))), 409);
+		if (r.taken) return html(joinShopPage(v, `${esc(t("join.errTaken"))} <a href="/seller/login">${esc(t("join.signInNow"))}</a>`), 409);
+		// Read what the seller typed for "elsewhere" / "something else" after the response, so sign-up stays instant.
+		const id = (await db().prepare("SELECT id FROM sellers WHERE web_key = ?").bind(r.key!).first<{ id: number }>())!.id;
+		if (v.town === "other" && v.townOther) ctx.waitUntil(readFreeText(id, "town", v.townOther));
+		if (v.sells.includes("other") && v.sellsOther) ctx.waitUntil(readFreeText(id, "sells", v.sellsOther));
 		const res = Response.redirect(`${base}/seller/shop/${r.key}?new=1`, 303);
 		return withSellerCookie(res, r.key!);
 	}
@@ -267,7 +274,39 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	// ---- The seller's shop (web twin of WhatsApp), behind a secret link this phone remembers ----
 	if (path === "/seller/chat" || path === "/seller/shop" || path === "/seller/shop/") {
 		const mine = sellerCookie ? await sellerByWebKey(sellerCookie) : null;
-		return Response.redirect(mine ? `${base}/seller/shop/${sellerCookie}` : `${base}/join`, 303);
+		return Response.redirect(mine ? `${base}/seller/shop/${sellerCookie}` : `${base}/seller/login`, 303);
+	}
+
+	// ---- Sign in again with the phone number: a code on WhatsApp, or a host calls ----
+	if (path === "/seller/login" && req.method === "GET") {
+		const mine = sellerCookie ? await sellerByWebKey(sellerCookie) : null;
+		if (mine) return Response.redirect(`${base}/seller/shop/${sellerCookie}`, 303);
+		return html(loginPage());
+	}
+	if (path === "/seller/login" && req.method === "POST") {
+		const fd = await req.formData();
+		const raw = String(fd.get("phone") ?? "");
+		const phone = normalisePhone(raw);
+		if (!phone || !/^9715\d{8}$/.test(phone)) return html(loginPage(raw.slice(0, 20), esc(t("join.errPhone"))), 400);
+		const r = await sendLoginCode(phone, lang());
+		if (r === "no_shop") return html(loginPage(raw.slice(0, 20), `${esc(t("login.noShop"))} <a href="/join">${esc(t("login.create"))}</a>`), 404);
+		if (r === "too_many") return html(codePage(phone, esc(t("login.tooMany"))), 429);
+		if (r === "not_delivered") return html(loginHelpPage(phone));
+		return html(codePage(phone));
+	}
+	if (path === "/seller/login/code" && req.method === "POST") {
+		const fd = await req.formData();
+		const phone = normalisePhone(String(fd.get("phone") ?? ""));
+		if (!phone) return Response.redirect(`${base}/seller/login`, 303);
+		const link = await checkLoginCode(phone, String(fd.get("code") ?? ""), base);
+		if (!link) return html(codePage(phone, esc(t("login.wrong"))), 400);
+		return withSellerCookie(Response.redirect(link, 303), link.split("/").pop()!);
+	}
+	if (path === "/seller/login/help" && req.method === "POST") {
+		const phone = normalisePhone(String((await req.formData()).get("phone") ?? ""));
+		if (!phone) return Response.redirect(`${base}/seller/login`, 303);
+		await signInHelp(phone);
+		return html(loginHelpPage(phone));
 	}
 	mm = m(/^\/seller\/chat\/([0-9a-f]+)$/);
 	if (mm) return Response.redirect(`${base}/seller/shop/${mm[1]}`, 301);
@@ -419,7 +458,15 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const money = await db()
 			.prepare("SELECT COUNT(*) AS orders, COALESCE(SUM(subtotal_aed),0) AS aed FROM orders WHERE status IN ('confirmed','booked','shipped','delivered')")
 			.first<{ orders: number; aed: number }>();
-		const feedbackHtml = feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
+		const help = (
+			await db()
+				.prepare(
+					`SELECT e.created_at, json_extract(e.data, '$.phone') AS phone, s.name, s.name_ar, s.web_key FROM events e LEFT JOIN sellers s ON s.id = e.seller_id
+					 WHERE e.kind = 'login_help' AND e.created_at > datetime('now', '-3 days') ORDER BY e.id DESC LIMIT 20`,
+				)
+				.all<{ created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }>()
+		).results;
+		const feedbackHtml = signInHelpPanel(help) + feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
 		return html(
 			consolePage(url.searchParams.get("key")!, { orders, messages, feedbackHtml, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }),
 		);

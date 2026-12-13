@@ -666,3 +666,15 @@ ${s.name && s.name_ar && s.name !== s.name_ar ? `<div style="font-size:22px;marg
 		{ area: "seller", nav: "sellers" },
 	);
 }
+
+/** Sellers who could not get a sign-in code: a host calls them, checks who they are, and sends the shop link. */
+export function signInHelpPanel(rows: { created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }[]) {
+	if (!rows.length) return "";
+	return `<section class="panel" style="margin-top:24px;border-color:var(--warning-border)">
+<div class="panel-head"><div><h2>${esc(t("con.signin"))}<span class="count">${rows.length}</span></h2><p>${esc(t("con.signinSub"))}</p></div>${icon("phone", 18)}</div>
+${rows
+	.map(
+		(r) => `<div style="padding:12px 20px;border-top:1px solid var(--border)" class="between small"><span><b dir="auto">${esc(r.name_ar ?? r.name ?? "—")}</b> · <a href="tel:+${esc(r.phone)}" dir="ltr">+${esc(r.phone)}</a> · <a href="https://wa.me/${esc(r.phone)}" target="_blank" rel="noopener">WhatsApp</a>${r.web_key ? ` · <a href="/seller/shop/${esc(r.web_key)}" target="_blank" rel="noopener">${esc(t("con.shopLink"))}</a>` : ""}</span><span class="faint">${when(r.created_at)}</span></div>`,
+	)
+	.join("")}</section>`;
+}

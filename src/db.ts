@@ -102,6 +102,18 @@ const UPGRADES = [
 	// Sign-up answers: does the seller want to keep selling after the festival, and what they sell.
 	"ALTER TABLE sellers ADD COLUMN wants_after TEXT",
 	"ALTER TABLE sellers ADD COLUMN sells TEXT",
+	// Free text a seller typed for "something else" / "elsewhere", with the AI's reading of it: {"raw","en","ar"}.
+	"ALTER TABLE sellers ADD COLUMN sells_other TEXT",
+	"ALTER TABLE sellers ADD COLUMN town_other TEXT",
+	`CREATE TABLE IF NOT EXISTS login_codes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		phone TEXT NOT NULL,
+		code_hash TEXT NOT NULL,
+		attempts INTEGER DEFAULT 0,
+		used INTEGER DEFAULT 0,
+		expires_at TEXT NOT NULL,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
 ];
 
 let ready: Promise<void> | null = null;
@@ -138,6 +150,8 @@ export interface Seller {
 	web_key: string | null;
 	wants_after: string | null;
 	sells: string | null;
+	sells_other: string | null;
+	town_other: string | null;
 }
 
 export interface Product {
@@ -252,4 +266,15 @@ export function randomToken(bytes = 12): string {
 	const a = new Uint8Array(bytes);
 	crypto.getRandomValues(a);
 	return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Cleans free text typed by a user before it is stored or shown to a model: no markup, no control characters, one line. */
+export function cleanText(raw: unknown, max = 60): string {
+	return String(raw ?? "")
+		.replace(/<[^>]*>/g, " ")
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+		.replace(/[{}<>`]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, max);
 }
