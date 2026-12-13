@@ -191,6 +191,10 @@ p{margin:0}
 
 /* language switcher (works without JavaScript: a details menu of plain links) */
 .langs{position:relative}
+.lang-toggle{display:grid;place-items:center;min-width:40px;height:36px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text);font-size:14px;font-weight:600;margin-inline-start:auto}
+.nav+.lang-toggle{margin-inline-start:0}
+.lang-toggle:hover{background:var(--subtle);text-decoration:none}
+.lang-toggle[lang=ar]{font-family:var(--font-ar);font-size:17px}
 .langs summary{display:flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text-2);font-size:14px;font-weight:500;cursor:pointer;list-style:none;user-select:none}
 .langs summary::-webkit-details-marker{display:none}
 .langs summary:hover{background:var(--subtle);color:var(--text)}
@@ -406,7 +410,7 @@ body.has-bar{padding-bottom:80px}
 .tabbar{display:none}
 @media (max-width:720px){
 body.has-tabs .topbar .nav{display:none}
-body.has-tabs .langs{margin-inline-start:auto}
+body.has-tabs .langs,body.has-tabs .lang-toggle{margin-inline-start:auto}
 .tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:35;background:rgba(255,255,255,.97);backdrop-filter:blur(8px);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
 .tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding:6px 2px;color:var(--text-3);font-size:11.5px;font-weight:500;line-height:1.2;text-align:center}
 .tabbar a:hover{text-decoration:none;color:var(--text)}
@@ -586,6 +590,12 @@ function navFor(o: ShellOpts) {
 <a href="/seller"${cur("sellers")}>${icon("store")}<span>${t("nav.sellers")}</span></a></nav>`;
 }
 
+/** Seller pages and the console have two languages: one short button that switches to the other. */
+function langToggle() {
+	const other = lang() === "ar" ? "en" : "ar";
+	return `<a class="lang-toggle" href="${esc(hrefIn(other))}" hreflang="${other}" lang="${other}" aria-label="${other === "en" ? "English" : "العربية"}">${other === "en" ? "EN" : "ع"}</a>`;
+}
+
 /** Language menu: native names, current one marked, each link keeps the page and its query. */
 function langMenu(only?: readonly string[]) {
 	const codes = LANG_CODES.filter((c) => !only || only.includes(c));
@@ -620,7 +630,7 @@ ${(langs ?? LANG_CODES).map((c) => `<link rel="alternate" hreflang="${c}" href="
 <header class="topbar"><div class="topbar-in">
 <a class="logo" href="${o.home ? esc(o.home) : o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
 ${navFor(o)}
-${langMenu(langs)}
+${langs ? langToggle() : langMenu()}
 </div></header>
 <div id="main"></div>
 ${body}
