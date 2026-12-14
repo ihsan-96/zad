@@ -17,6 +17,7 @@ import {
 import { shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
 import { codePage, joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, loginPage, SELLS, TOWNS } from "./join.ts";
 import { checkLoginCode, readFreeText, sendLoginCode, signInHelp } from "./signin.ts";
+import { fillAllNames, fillNames } from "./names.ts";
 import { esc } from "./ui.ts";
 import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
 import { lastReaderError } from "./vision.ts";
@@ -88,6 +89,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 									base,
 								);
 						for (const r of replies) await sendText(msg.from, r);
+						const who = await db().prepare("SELECT id FROM sellers WHERE phone = ?").bind(msg.from).first<{ id: number }>();
+						if (who) await fillNames(who.id);
 					} catch (e) {
 						console.error("seller message failed", e);
 						await sendText(msg.from, "عذراً، صار خطأ. حاول مرة ثانية بعد شوي.");
@@ -121,6 +124,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		if (!file || typeof file === "string" || !file.size) return json({ error: t("err.photo") }, 400);
 		if (file.size > MAX_UPLOAD) return json({ error: t("err.photoBig") }, 400);
 		const r = await spot(await file.arrayBuffer(), file.type || "image/jpeg", String(fd.get("note") ?? "") || undefined, String(fd.get("zone") ?? "") || undefined);
+		ctx.waitUntil(fillNames(r.stall.id));
 		return json({ slug: r.stall.slug, name: r.stall.name, added: r.added, ...(isAdmin(url) ? { read: r.read, readerError: lastReaderError.value } : {}) });
 	}
 
@@ -258,6 +262,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		if (r.taken) return html(joinShopPage(v, `${esc(t("join.errTaken"))} <a href="/seller/login">${esc(t("join.signInNow"))}</a>`), 409);
 		// Read what the seller typed for "elsewhere" / "something else" after the response, so sign-up stays instant.
 		const id = (await db().prepare("SELECT id FROM sellers WHERE web_key = ?").bind(r.key!).first<{ id: number }>())!.id;
+		ctx.waitUntil(fillNames(id));
 		if (v.town === "other" && v.townOther) ctx.waitUntil(readFreeText(id, "town", v.townOther));
 		if (v.sells.includes("other") && v.sellsOther) ctx.waitUntil(readFreeText(id, "sells", v.sellsOther));
 		const res = Response.redirect(`${base}/seller/shop/${r.key}?new=1`, 303);
@@ -386,6 +391,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 				base,
 			);
 			ctx.waitUntil(logEvent("web_seller_message", { kind: hasFile ? (isAudio ? "audio" : "image") : "text" }, s.id));
+			ctx.waitUntil(fillNames(s.id));
 			return json({ replies });
 		}
 		if (sub === "product") {
@@ -400,6 +406,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 				.bind(s.id, isAr ? name : null, isAr ? null : name, (UNITS as readonly string[]).includes(unit) ? unit : "piece", price)
 				.run();
 			await logEvent("catalogue_update", { via: "web_form" }, s.id);
+			ctx.waitUntil(fillNames(s.id));
 			await maybeGoLive(s.id, base);
 			return back(`/add?added=${encodeURIComponent(name)}`);
 		}
@@ -491,6 +498,11 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			if (o) await declineOrder(o.seller_id, o.id, note ?? "seller declined on the phone", "host");
 		}
 		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+	}
+
+	if (path === "/seller/console/fill-names" && req.method === "POST") {
+		if (!isAdmin(url)) return json({ error: "forbidden" }, 403);
+		return json({ sellers: await fillAllNames() });
 	}
 
 	// Host tools for test data: mark a stall as a demo (labelled for visitors) or hide it from the site.

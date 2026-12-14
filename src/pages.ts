@@ -35,6 +35,8 @@ const sellerBadge = (s: Seller) =>
 
 /** The stall's name in the reader's script first: Arabic for Arabic and Urdu readers, Latin for everyone else. */
 const names = (en: string | null | undefined, arName: string | null | undefined): [string, string | null] => {
+	// Older rows may hold Arabic in the English slot: treat it as the Arabic name.
+	if (en && isArabic(en)) [en, arName] = [null, arName ?? en];
 	const a = arName && arName !== en ? arName : null;
 	if (arabicFirst()) return [a ?? en ?? t("common.stall"), a && en ? en : null];
 	return [en ?? a ?? t("common.stall"), en && a ? a : null];
@@ -102,11 +104,24 @@ ${stalls.length > 5 ? `<div class="input-icon" style="width:240px">${icon("searc
 ${
 	stalls.length
 		? `<div class="list" id="stallList">${stalls.map((x) => stallCard(x.s, x.photo)).join("")}</div><p id="noMatch" class="muted small hidden" style="padding:12px 4px">${esc(t("home.noMatch"))}</p>`
-		: `<div class="panel">${empty("store", esc(t("home.empty.title")), esc(t("home.empty.body")))}</div>`
+		: `<div class="panel">${empty("store", esc(t("home.empty.title")), esc(t("home.empty.body")), `<a class="btn btn-secondary" href="#addStall">${icon("camera", 16)}${esc(t("spot.open"))}</a>`)}</div>`
 }
 </section>
 
 <aside class="sticky">
+<div class="panel"><div class="panel-head"><h3>${esc(t("how.title"))}</h3></div><div class="panel-body">
+<ol class="steps">
+<li><b>${esc(t("how.1t"))}</b>${esc(t("how.1b"))}</li>
+<li><b>${esc(t("how.2t"))}</b>${esc(t("how.2b"))}</li>
+<li><b>${esc(t("how.3t"))}</b>${esc(t("how.3b"))}</li>
+</ol>
+</div></div>
+</aside>
+</div>
+
+<details class="addstall" id="addStall">
+<summary class="btn btn-secondary btn-lg">${icon("camera", 18)}${esc(t("spot.open"))}</summary>
+<div style="margin-top:14px">
 <form id="spot" class="panel">
 <div class="panel-head"><div><h2>${esc(t("spot.title"))}</h2><p>${esc(t("spot.sub"))}</p></div></div>
 <div class="panel-body">
@@ -122,18 +137,13 @@ ${icon("camera", 22)}<img class="drop-preview" alt="">
 </div>
 <div class="panel-foot small muted">${esc(t("spot.foot"))}</div>
 </form>
-
-<div class="panel"><div class="panel-head"><h3>${esc(t("how.title"))}</h3></div><div class="panel-body">
-<ol class="steps">
-<li><b>${esc(t("how.1t"))}</b>${esc(t("how.1b"))}</li>
-<li><b>${esc(t("how.2t"))}</b>${esc(t("how.2b"))}</li>
-<li><b>${esc(t("how.3t"))}</b>${esc(t("how.3b"))}</li>
-</ol>
-</div></div>
-</aside>
-</div></main>
+</div>
+</details>
+</main>
+<style>.addstall{max-width:560px;margin:32px auto 0;text-align:center}.addstall>summary{list-style:none;display:inline-flex}.addstall>summary::-webkit-details-marker{display:none}.addstall[open]>summary{display:none}.addstall form{text-align:start}</style>
 
 <script>
+document.querySelectorAll('a[href="#addStall"]').forEach(a=>a.onclick=()=>{document.getElementById('addStall').open=true});
 const askF=document.getElementById('ask');
 async function runAsk(){const b=askF.querySelector('button');busy(b,true);
 const r=await fetch('/api/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:askF.q.value})}).then(r=>r.json()).catch(()=>({answer:'',html:''}));

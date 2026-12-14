@@ -128,7 +128,7 @@ export async function signUpSeller(v: { name: string; phone: string; town: strin
 		.prepare(
 			"INSERT INTO sellers (phone, name, name_ar, town, claimed, source, web_key, wants_after, sells) VALUES (?, ?, ?, ?, 1, 'join', ?, 'yes', ?) RETURNING id",
 		)
-		.bind(v.phone, v.name, isAr ? v.name : null, v.town, key, v.sells.join(","))
+		.bind(v.phone, isAr ? null : v.name, isAr ? v.name : null, v.town, key, v.sells.join(","))
 		.first<{ id: number }>();
 	await db().prepare("UPDATE sellers SET slug = ? WHERE id = ?").bind(await uniqueSlug(v.name, r!.id), r!.id).run();
 	await logEvent("seller_joined", { via: "join", sells: v.sells, town: v.town }, r!.id);
@@ -321,11 +321,15 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			if (!slug && (a.name_en || a.name)) {
 				slug = await uniqueSlug(a.name_en || a.name || "shop", sellerId);
 			}
+			// "name" is the English name, "name_ar" the Arabic one; the agent may give either or both.
+			const isAr = (x?: string | null) => /[\u0600-\u06FF]/.test(x ?? "");
+			const nameAr = isAr(a.name) ? a.name : isAr(a.name_ar) ? a.name_ar : null;
+			const nameEn = a.name_en && !isAr(a.name_en) ? a.name_en : a.name && !isAr(a.name) ? a.name : null;
 			await db()
 				.prepare(
-					"UPDATE sellers SET name = COALESCE(?, name), town = COALESCE(?, town), about = COALESCE(?, about), slug = COALESCE(?, slug) WHERE id = ?",
+					"UPDATE sellers SET name = COALESCE(?, name), name_ar = COALESCE(?, name_ar), town = COALESCE(?, town), about = COALESCE(?, about), slug = COALESCE(?, slug) WHERE id = ?",
 				)
-				.bind(a.name ?? null, a.town ?? null, a.about ?? null, slug ?? null, sellerId)
+				.bind(nameEn, nameAr, a.town ?? null, a.about ?? null, slug ?? null, sellerId)
 				.run();
 			return null;
 		}
