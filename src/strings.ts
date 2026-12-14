@@ -10,7 +10,7 @@ export const STRINGS: Record<string, Entry> = {
 	"lang.label": { en: "Language", ar: "اللغة", hi: "भाषा", ur: "زبان", ml: "ഭാഷ" },
 	"nav.main": { en: "Main", ar: "القائمة الرئيسية", hi: "मुख्य", ur: "مرکزی", ml: "പ്രധാനം" },
 	"nav.search": { en: "Search", ar: "بحث", hi: "खोजें", ur: "تلاش", ml: "തിരയുക" },
-	"nav.me": { en: "My stalls", ar: "محلاتي", hi: "मेरे स्टॉल", ur: "میرے اسٹال", ml: "എന്റെ സ്റ്റാളുകൾ" },
+	"nav.me": { en: "My orders", ar: "طلباتي", hi: "मेरे ऑर्डर", ur: "میرے آرڈر", ml: "എന്റെ ഓർഡറുകൾ" },
 	"nav.sellers": { en: "For sellers", ar: "للبائعين", hi: "विक्रेताओं के लिए", ur: "فروخت کنندگان کے لیے", ml: "വിൽപ്പനക്കാർക്ക്" },
 	"nav.dashboard": { en: "Dashboard", ar: "لوحة التحكم" },
 	"nav.sellerPage": { en: "Seller page", ar: "صفحة البائعين" },
@@ -498,7 +498,7 @@ export const STRINGS: Record<string, Entry> = {
 	"order.visit": { en: "Visit the stall", ar: "زر المحل", hi: "स्टॉल देखें", ur: "اسٹال دیکھیں", ml: "സ്റ്റാൾ സന്ദർശിക്കുക" },
 
 	/* -------------------------------------------------------------------- me */
-	"me.title": { en: "My stalls", ar: "محلاتي", hi: "मेरे स्टॉल", ur: "میرے اسٹال", ml: "എന്റെ സ്റ്റാളുകൾ" },
+	"me.title": { en: "My orders", ar: "طلباتي", hi: "मेरे ऑर्डर", ur: "میرے آرڈر", ml: "എന്റെ ഓർഡറുകൾ" },
 	"me.lead": {
 		en: "Stalls you saved or ordered from stay here after the festival.",
 		ar: "المحلات اللي حفظتها أو طلبت منها تبقى هنا بعد المهرجان.",
@@ -946,4 +946,11 @@ export const STRINGS: Record<string, Entry> = {
 	},
 
 	"spot.open": { en: "Add a stall you visited", ar: "أضف محل زرته", hi: "जिस स्टॉल पर गए उसे जोड़ें", ur: "جس اسٹال پر گئے اسے شامل کریں", ml: "നിങ്ങൾ സന്ദർശിച്ച സ്റ്റാൾ ചേർക്കൂ" },
+	"order.findLater": {
+		en: "You can find this order any time under My orders.",
+		ar: "تلقى هذا الطلب أي وقت في «طلباتي».",
+		hi: "यह ऑर्डर आप कभी भी «मेरे ऑर्डर» में देख सकते हैं।",
+		ur: "یہ آرڈر آپ کسی بھی وقت «میرے آرڈر» میں دیکھ سکتے ہیں۔",
+		ml: "ഈ ഓർഡർ എപ്പോൾ വേണമെങ്കിലും «എന്റെ ഓർഡറുകൾ» എന്നതിൽ കാണാം.",
+	},
 };

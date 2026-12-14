@@ -38,6 +38,13 @@ function withSellerCookie(res: Response, key: string) {
 	return r;
 }
 
+/** This browser remembers the buyer's orders and saved stalls, so "My orders" works without the private link. */
+function withBuyerCookie(res: Response, token: string) {
+	const r = new Response(res.body, res);
+	r.headers.append("set-cookie", `zad_buyer=${token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`);
+	return r;
+}
+
 function isAdmin(url: URL) {
 	return Boolean(env.ADMIN_KEY) && url.searchParams.get("key") === env.ADMIN_KEY;
 }
@@ -168,14 +175,14 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const { token, slug } = (await req.json().catch(() => ({}))) as { token?: string; slug?: string };
 		if (!slug) return json({ error: "No stall" }, 400);
 		const r = await saveStall(token ?? null, slug);
-		return json({ token: r.buyer.token, saved: r.saved });
+		return withBuyerCookie(json({ token: r.buyer.token, saved: r.saved }), r.buyer.token);
 	}
 
 	if (path === "/api/order" && req.method === "POST") {
 		try {
 			const body = await req.json();
 			const r = await placeOrder(body as any, base);
-			return json({ orderId: r.orderId, token: r.buyer.token, link: r.link });
+			return withBuyerCookie(json({ orderId: r.orderId, token: r.buyer.token, link: r.link }), r.buyer.token);
 		} catch (e) {
 			return json({ error: (e as Error).message }, 400);
 		}
@@ -212,16 +219,19 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 
 	mm = m(/^\/me(?:\/([\w]+))?$/);
 	if (mm) {
+		// No token in the link: use the one this browser was given with its last order or saved stall.
+		const remembered = /(?:^|;\s*)zad_buyer=([0-9a-f]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
+		if ((!mm[1] || mm[1] === "new") && remembered) return Response.redirect(`${base}/me/${remembered}`, 303);
 		const token = mm[1] && mm[1] !== "new" ? mm[1] : null;
 		const buyer = await getOrCreateBuyer(token);
 		const stalls = await savedStalls(buyer.id);
 		const orders = (
 			await db()
-				.prepare("SELECT o.*, s.slug AS slug, s.name AS name FROM orders o JOIN sellers s ON s.id = o.seller_id WHERE o.buyer_id = ? ORDER BY o.id DESC")
+				.prepare("SELECT o.*, s.slug AS slug, s.name AS name, s.name_ar AS name_ar FROM orders o JOIN sellers s ON s.id = o.seller_id WHERE o.buyer_id = ? ORDER BY o.id DESC")
 				.bind(buyer.id)
-				.all<Order & { slug: string; name: string }>()
+				.all<Order & { slug: string; name: string; name_ar: string | null }>()
 		).results;
-		return html(mePage(buyer.token, stalls, orders));
+		return withBuyerCookie(html(mePage(buyer.token, stalls, orders)), buyer.token);
 	}
 
 	// ---- Tester feedback ----

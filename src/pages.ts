@@ -292,7 +292,7 @@ f.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)ret
 qtys.forEach(i=>i.addEventListener('input',recalc));recalc();
 const saveB=document.getElementById('save');
 saveB.onclick=async()=>{busy(saveB,true);const r=await fetch('/api/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:zadToken(),slug:SLUG})}).then(r=>r.json()).catch(()=>({}));
-busy(saveB,false);if(!r.token){toast(tr('stall.saveFail'));return}setToken(r.token);saveB.querySelector('.t').textContent=tr('stall.saved');saveB.classList.add('btn-ghost');if(meLink)meLink.href='/me/'+r.token;toast(tr('stall.savedToast'))};
+busy(saveB,false);if(!r.token){toast(tr('stall.saveFail'));return}setToken(r.token);saveB.querySelector('.t').textContent=tr('stall.saved');saveB.classList.add('btn-ghost');document.querySelectorAll('#meLink,[data-id=meLink]').forEach(a=>a.href='/me/'+r.token);toast(tr('stall.savedToast'))};
 document.getElementById('share').onclick=async()=>{const u=location.origin+'/s/'+SLUG;if(navigator.share){try{await navigator.share({title:document.title,url:u})}catch(e){}}else{await navigator.clipboard.writeText(u).catch(()=>{});toast(tr('stall.copied'))}};
 f.onsubmit=async e=>{e.preventDefault();const out=document.getElementById('orderResult');out.innerHTML='';
 const bad=[...f.querySelectorAll('[required]')].find(x=>!x.value.trim());if(bad){bad.focus();bad.reportValidity&&bad.reportValidity();return}
@@ -364,6 +364,8 @@ export function orderPage(o: Order, s: Seller, token: string) {
 <nav class="crumbs" aria-label="${esc(t("stall.crumbs"))}"><a href="/me/${esc(token)}">${esc(t("order.myOrders"))}</a>${icon("chevronRight", 14)}<span>${esc(title)}</span></nav>
 <div class="page-head"><div><div class="cluster"><h1>${esc(title)}</h1>${statusBadge(o.status)}</div>
 <p class="muted">${t("order.from", { stall: `<a href="/s/${esc(s.slug)}">${txt(displayName(s))}</a>` })}${s.town ? `, <bdi>${esc(s.town)}</bdi>` : ""}</p></div></div>
+<p class="small muted" style="margin:-8px 0 16px">${icon("package", 14)} <a href="/me/${esc(token)}">${esc(t("order.findLater"))}</a></p>
+<script>setToken(${JSON.stringify(token)});document.querySelectorAll('#meLink,[data-id=meLink]').forEach(a=>a.href='/me/'+${JSON.stringify(token)})</script>
 
 <section class="panel">
 <div class="panel-body">
@@ -398,7 +400,7 @@ ${o.status === "pending" ? `<div style="margin-bottom:14px">${alert(esc(t("order
 
 /* -------------------------------------------------------------------- me */
 
-export function mePage(token: string, stalls: Seller[], orders: (Order & { slug: string; name: string })[]) {
+export function mePage(token: string, stalls: Seller[], orders: (Order & { slug: string; name: string; name_ar?: string | null })[]) {
 	return shell(
 		`${t("me.title")} · Zad`,
 		`<main class="page">
@@ -416,7 +418,7 @@ ${
 ${orders
 	.map(
 		(o) => `<tr><td class="nowrap"><a href="/o/${o.id}?t=${esc(token)}">#${o.id}</a><div class="faint xs">${when(o.created_at, false)}</div></td>
-<td>${o.slug ? `<a href="/s/${esc(o.slug)}" style="color:inherit">${txt(o.name)}</a>` : txt(o.name)}</td>
+<td>${o.slug ? `<a href="/s/${esc(o.slug)}" style="color:inherit">${txt(names(o.name, o.name_ar ?? null)[0])}</a>` : txt(names(o.name, o.name_ar ?? null)[0])}</td>
 <td class="muted" dir="auto">${(JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ") || "—"}</td>
 <td>${statusBadge(o.status)}</td>
 <td class="r"><form method="post" action="/api/again/${o.id}?t=${esc(token)}"><button class="btn btn-secondary btn-sm">${icon("repeat", 14)}${esc(t("me.again"))}</button></form></td></tr>`,

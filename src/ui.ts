@@ -556,8 +556,7 @@ function tabsFor(o: ShellOpts): Tab[] | null {
 	if (o.area === "seller") return null;
 	return [
 		{ href: "/", icon: "search", label: t("nav.search"), current: o.nav === "search" },
-		{ href: "/me", icon: "star", label: t("nav.me"), current: o.nav === "me", id: "meLink" },
-		{ href: "/seller", icon: "store", label: t("nav.sellers"), current: o.nav === "sellers" },
+		{ href: "/me", icon: "package", label: t("nav.me"), current: o.nav === "me", id: "meLink" },
 	];
 }
 
@@ -586,8 +585,7 @@ function navFor(o: ShellOpts) {
 	}
 	return `<nav class="nav" aria-label="${t("nav.main")}">
 <a href="/"${cur("search")}>${icon("search")}<span>${t("nav.search")}</span></a>
-<a href="/me" id="meLink"${cur("me")}>${icon("star")}<span>${t("nav.me")}</span></a>
-<a href="/seller"${cur("sellers")}>${icon("store")}<span>${t("nav.sellers")}</span></a></nav>`;
+<a href="/me" id="meLink"${cur("me")}>${icon("package")}<span>${t("nav.me")}</span></a></nav>`;
 }
 
 /** Seller pages and the console have two languages: one short button that switches to the other. */
