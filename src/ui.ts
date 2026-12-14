@@ -51,6 +51,12 @@ const ICONS: Record<string, string> = {
 	send: '<path d="m22 2-7 20-4-9-9-4 20-7z"/><path d="M22 2 11 13"/>',
 	paperclip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
 	stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+	heart: '<path d="M19.5 12.6 12 20l-7.5-7.4A4.9 4.9 0 0 1 12 6a4.9 4.9 0 0 1 7.5 6.6z"/>',
+	heartFill: '<path fill="currentColor" d="M19.5 12.6 12 20l-7.5-7.4A4.9 4.9 0 0 1 12 6a4.9 4.9 0 0 1 7.5 6.6z"/>',
+	user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+	logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+	arrowLeft: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+	filter: '<path d="M3 5h18M6 12h12M10 19h4"/>',
 	minus: '<path d="M5 12h14"/>',
 	plus: '<path d="M12 5v14M5 12h14"/>',
 	github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.1-1.3-.3-2.5-1-3.5.3-1.2.3-2.4 0-3.5 0 0-1 0-3 1.5a10.3 10.3 0 0 0-5.5 0C7.5 2 6.5 2 6.5 2c-.3 1.1-.3 2.3 0 3.5a5.4 5.4 0 0 0-1 3.5c0 3.5 3 5.5 6 5.5-.4.5-.7 1-.8 1.6-.2.6-.2 1.3-.2 1.9v4"/><path d="M9 18c-4.5 2-5-2-7-2"/>',
@@ -195,6 +201,7 @@ p{margin:0}
 .nav+.lang-toggle{margin-inline-start:0}
 .lang-toggle:hover{background:var(--subtle);text-decoration:none}
 .lang-toggle[lang=ar]{font-family:var(--font-ar);font-size:17px}
+.langs summary .lcode{font-weight:600;font-size:13.5px;min-width:16px;text-align:center}
 .langs summary{display:flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text-2);font-size:14px;font-weight:500;cursor:pointer;list-style:none;user-select:none}
 .langs summary::-webkit-details-marker{display:none}
 .langs summary:hover{background:var(--subtle);color:var(--text)}
@@ -205,7 +212,7 @@ p{margin:0}
 .langs-menu a:hover{background:var(--subtle);text-decoration:none}
 .langs-menu a[aria-current=true]{background:var(--brand-soft);color:var(--brand);font-weight:600}
 .langs-menu .code{font-size:12px;color:var(--text-3);font-family:var(--mono)}
-@media (max-width:720px){.langs summary .lname{display:none}.langs summary{padding:0 9px}}
+@media (max-width:720px){.langs summary{padding:0 9px}}
 
 /* layout */
 .page{width:100%;max-width:1160px;margin:0 auto;padding:28px 20px 56px}
@@ -513,9 +520,6 @@ const CLIENT = `
 document.addEventListener('click',e=>{document.querySelectorAll('details.langs[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open')})});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('details.langs[open]').forEach(d=>{d.removeAttribute('open');d.querySelector('summary').focus()})});
 const T=window.ZAD_T||{};const tr=(k,v)=>{let s=T[k]||k;for(const n in (v||{}))s=s.split('{'+n+'}').join(v[n]);return s};
-const zadToken=()=>localStorage.getItem('zadToken');
-const setToken=t=>{if(t)localStorage.setItem('zadToken',t)};
-document.querySelectorAll('#meLink,[data-id=meLink]').forEach(a=>a.href='/me/'+(zadToken()||'new'));
 function busy(b,on,label){if(!b)return;b.disabled=on;b.setAttribute('aria-busy',on?'true':'false');if(label!=null){const t=b.querySelector('.t');if(t)t.textContent=label}}
 function toast(msg){let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2400)}
 `;
@@ -538,6 +542,12 @@ export interface ShellOpts {
 	focus?: boolean;
 	/** Where the logo points. */
 	home?: string;
+	/** Extra tags for <head> (page styles). */
+	extraHead?: string;
+	/** Replaces the standard top bar (app-style screens draw their own). */
+	topbar?: string;
+	/** Hides the footer (app-style screens). */
+	noFooter?: boolean;
 }
 
 export interface Tab {
@@ -595,10 +605,13 @@ function langToggle() {
 }
 
 /** Language menu: native names, current one marked, each link keeps the page and its query. */
-function langMenu(only?: readonly string[]) {
+/** Short label on the language button: Latin codes, or the script's own letter where that reads better. */
+const SHORT: Record<string, string> = { en: "EN", ar: "ع", hi: "हि", ur: "اُ", ml: "മ", tl: "TL" };
+
+export function langMenu(only?: readonly string[]) {
 	const codes = LANG_CODES.filter((c) => !only || only.includes(c));
 	const cur = lang();
-	return `<details class="langs"><summary aria-label="${t("lang.label")}: ${LANGS[cur].name}">${icon("globe")}<span class="lname">${LANGS[cur].name}</span></summary>
+	return `<details class="langs"><summary aria-label="${t("lang.label")}: ${LANGS[cur].name}">${icon("globe")}<span class="lcode" lang="${cur}">${SHORT[cur] ?? cur.toUpperCase()}</span></summary>
 <div class="langs-menu" role="list">${codes
 		.map(
 			(c) =>
@@ -623,19 +636,21 @@ ${(langs ?? LANG_CODES).map((c) => `<link rel="alternate" hreflang="${c}" href="
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239a3b16'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3E%D8%B2%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${fontsHref()}">
-<style>${CSS}</style></head><body${tabs ? ' class="has-tabs"' : ""}>
+<style>${CSS}</style>
+${o.extraHead ?? ""}
+<script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></head><body${tabs ? ' class="has-tabs"' : ""}>
 <a class="sr skip" href="#main">${t("a11y.skip")}</a>
-<header class="topbar"><div class="topbar-in">
+${o.topbar ?? `<header class="topbar"><div class="topbar-in">
 <a class="logo" href="${o.home ? esc(o.home) : o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
 ${navFor(o)}
 ${langs ? langToggle() : langMenu()}
-</div></header>
+</div></header>`}
 <div id="main"></div>
 ${body}
-<footer class="foot"><div class="foot-in">
+${o.noFooter ? "" : `<footer class="foot"><div class="foot-in">
 <span>${t("foot.built")}</span>
 <span class="cluster" style="gap:18px"><a href="/feedback">${t("fb.link")}</a><a href="/seller">${t("nav.sellers")}</a><a href="https://github.com/ihsan-96/zad">${icon("github", 14)}${t("foot.source")}</a></span>
-</div></footer>
+</div></footer>`}
 ${tabs ? tabBar(tabs) : ""}
-<script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></body></html>`;
+</body></html>`;
 }

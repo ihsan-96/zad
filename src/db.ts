@@ -105,6 +105,17 @@ const UPGRADES = [
 	// Free text a seller typed for "something else" / "elsewhere", with the AI's reading of it: {"raw","en","ar"}.
 	"ALTER TABLE sellers ADD COLUMN sells_other TEXT",
 	"ALTER TABLE sellers ADD COLUMN town_other TEXT",
+	// Visitor accounts: phone + 4-digit PIN, and stalls they saved (hearted).
+	"ALTER TABLE buyers ADD COLUMN pin_hash TEXT",
+	"ALTER TABLE buyers ADD COLUMN pin_fails INTEGER DEFAULT 0",
+	"ALTER TABLE buyers ADD COLUMN locked_until TEXT",
+	"CREATE INDEX IF NOT EXISTS buyers_phone ON buyers(phone)",
+	`CREATE TABLE IF NOT EXISTS saved (
+		buyer_id INTEGER NOT NULL,
+		seller_id INTEGER NOT NULL,
+		created_at TEXT DEFAULT (datetime('now')),
+		PRIMARY KEY (buyer_id, seller_id)
+	)`,
 	`CREATE TABLE IF NOT EXISTS login_codes (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		phone TEXT NOT NULL,

@@ -28,13 +28,13 @@ export function notFoundPage(what: "page" | "stall" | "order" = "page") {
 const isArabic = (s: string | null | undefined) => /[؀-ۿ]/.test(String(s ?? ""));
 
 /** Text that may be Arabic: wrapped so it shapes and runs right-to-left inside any page. */
-const txt = (s: string | null | undefined) => (isArabic(s) ? ar(s) : `<bdi>${esc(s)}</bdi>`);
+export const txt = (s: string | null | undefined) => (isArabic(s) ? ar(s) : `<bdi>${esc(s)}</bdi>`);
 
 const sellerBadge = (s: Seller) =>
 	s.source === "demo" ? badge(esc(t("badge.demo")), "warning", "info") : s.claimed ? badge(esc(t("badge.onZad")), "success", "badge") : badge(esc(t("badge.byVisitors")), "neutral", "users");
 
 /** The stall's name in the reader's script first: Arabic for Arabic and Urdu readers, Latin for everyone else. */
-const names = (en: string | null | undefined, arName: string | null | undefined): [string, string | null] => {
+export const names = (en: string | null | undefined, arName: string | null | undefined): [string, string | null] => {
 	// Older rows may hold Arabic in the English slot: treat it as the Arabic name.
 	if (en && isArabic(en)) [en, arName] = [null, arName ?? en];
 	const a = arName && arName !== en ? arName : null;
@@ -49,16 +49,16 @@ function nameBlock(s: Seller) {
 	return `${txt(main)}${alt ? `<span class="alt">${txt(alt)}</span>` : ""}`;
 }
 
-const productName = (p: Product) => names(p.name_en, p.name_ar);
+export const productName = (p: Product) => names(p.name_en, p.name_ar);
 
-const unitLabel = (u: string | null | undefined) => {
+export const unitLabel = (u: string | null | undefined) => {
 	if (!u) return "";
 	const key = `unit.${u.toLowerCase()}`;
 	const v = t(key);
 	return v === key ? u : v;
 };
 
-const priceLine = (price: number | null, unit: string | null) =>
+export const priceLine = (price: number | null, unit: string | null) =>
 	price ? `<b>${aed(price)}</b>${unit ? ` <span class="faint">/ ${esc(unitLabel(unit))}</span>` : ""}` : esc(t("stall.priceOnRequest"));
 
 export function stallCard(s: Seller, photo?: string | null) {
@@ -338,14 +338,14 @@ const STATUS_TONE: Record<string, "neutral" | "success" | "warning" | "danger" |
 	expired: "neutral",
 };
 
-const statusLong = (st: string) => (STATUS_TONE[st] ? t(`status.${st}`) : st);
+export const statusLong = (st: string) => (STATUS_TONE[st] ? t(`status.${st}`) : st);
 
 export const statusBadge = (st: string) => badge(esc(STATUS_TONE[st] ? t(`short.${st}`) : st), STATUS_TONE[st] ?? "neutral");
 
 const STEPS = ["step.placed", "step.confirms", "step.booked", "step.shipped", "step.delivered"];
 const STEP_AT: Record<string, number> = { pending: 1, confirmed: 2, booked: 3, shipped: 4, delivered: 5 };
 
-function track(status: string) {
+export function track(status: string) {
 	const at = STEP_AT[status];
 	if (at == null) return "";
 	return `<ol class="track" aria-label="${esc(t("order.progress"))}">${STEPS.map((key, i) => {

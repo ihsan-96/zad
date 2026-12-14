@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import qrcode from "qrcode-generator";
 import { cleanText, db, ensureSchema, logEvent, normalisePhone, productsFor, sellerBySlug, sellerByWebKey, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
-import { consolePage, signInHelpPanel, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
+import { EMIRATES, consolePage, signInHelpPanel, homePage, mePage, notFoundPage, orderPage, qrPage, sellerHomePage, stallCard, stallPage } from "./pages.ts";
 import { whatsappConfigured } from "./whatsapp.ts";
 import {
 	declineOrder,
@@ -18,6 +18,8 @@ import { shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type Chat
 import { codePage, joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, loginPage, SELLS, TOWNS } from "./join.ts";
 import { checkLoginCode, readFreeText, sendLoginCode, signInHelp } from "./signin.ts";
 import { fillAllNames, fillNames } from "./names.ts";
+import { accountExists, anonymousBuyer, currentBuyer, savedIds, signedIn, signInOrUp, toggleSaved, withSession, type Account } from "./account.ts";
+import { itemNameMap, accountScreen, checkoutScreen, findScreen, orderScreen, ordersScreen, savedScreen, signinScreen, spotForm, stallScreen } from "./visitorUi.ts";
 import { esc } from "./ui.ts";
 import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
 import { lastReaderError } from "./vision.ts";
@@ -108,21 +110,32 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return new Response("ok");
 	}
 
-	// ---- Visitor pages ----
+	// ---- Visitor app ----
+	const buyer = await currentBuyer(req);
+	/** Live stalls with a photo and their products, for lists. */
+	const withProducts = async (stalls: Seller[]) => {
+		if (!stalls.length) return [];
+		const ids = stalls.map((x) => x.id);
+		const prods = (
+			await db()
+				.prepare(`SELECT * FROM products WHERE status IN ('live','sold_out') AND seller_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`)
+				.bind(...ids)
+				.all<Product>()
+		).results;
+		return Promise.all(stalls.map(async (x) => ({ s: x, photo: await firstPhoto(x.id), products: prods.filter((p) => p.seller_id === x.id) })));
+	};
 	if (path === "/" && req.method === "GET") {
 		const stalls = (
 			await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') ORDER BY claimed DESC, id DESC LIMIT 200").all<Seller>()
 		).results;
-		const withPhotos = await Promise.all(stalls.map(async (s) => ({ s, photo: await firstPhoto(s.id) })));
-		return html(homePage(withPhotos));
+		return html(findScreen({ buyer, stalls: await withProducts(stalls), saved: await savedIds(buyer?.id), spotForm: spotForm() }));
 	}
 
 	if (path === "/api/ask" && req.method === "POST") {
 		const { q } = (await req.json().catch(() => ({}))) as { q?: string };
 		if (!q?.trim()) return json({ error: t("err.ask") }, 400);
 		const r = await ask(q);
-		const cards = await Promise.all(r.stalls.map(async (s) => stallCard(s, await firstPhoto(s.id))));
-		return json({ answer: r.answer, html: cards.join("") });
+		return json({ answer: r.answer, slugs: r.stalls.map((x) => x.slug) });
 	}
 
 	if (path === "/api/spot" && req.method === "POST") {
@@ -145,20 +158,24 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return html(qrPage(s, qr.createSvgTag({ scalable: true, margin: 2 }), `${base}/s/${s.slug}`));
 	}
 
-	mm = m(/^\/s\/([\w-]+)$/);
+	mm = m(/^\/s\/([\w-]+)(\/checkout)?$/);
 	if (mm) {
-		const s = await sellerBySlug(mm[1]);
-		if (!s || s.status === "hidden") return html(notFoundPage("stall"), 404);
+		const st = await sellerBySlug(mm[1]);
+		if (!st || st.status === "hidden") return html(notFoundPage("stall"), 404);
 		const products = (
-			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(s.id).all<Product>()
+			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(st.id).all<Product>()
 		).results;
+		if (mm[2]) {
+			if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=${encodeURIComponent(path)}`, 303);
+			return html(checkoutScreen({ buyer: buyer!, s: st, products }));
+		}
 		const photos = (
-			await db().prepare("SELECT json_extract(data, '$.photo') AS k FROM events WHERE kind = 'spot' AND seller_id = ? ORDER BY id DESC LIMIT 6").bind(s.id).all<{ k: string }>()
+			await db().prepare("SELECT json_extract(data, '$.photo') AS k FROM events WHERE kind = 'spot' AND seller_id = ? ORDER BY id DESC LIMIT 6").bind(st.id).all<{ k: string }>()
 		).results
 			.map((r) => r.k)
 			.filter(Boolean);
-		ctx.waitUntil(logEvent("stall_view", {}, s.id));
-		return html(stallPage(s, products, photos, base));
+		ctx.waitUntil(logEvent("stall_view", {}, st.id));
+		return html(stallScreen({ buyer, s: st, products, photos, saved: (await savedIds(buyer?.id)).has(st.id) }));
 	}
 
 	if (path.startsWith("/media/")) {
@@ -172,17 +189,20 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	if (path === "/api/save" && req.method === "POST") {
-		const { token, slug } = (await req.json().catch(() => ({}))) as { token?: string; slug?: string };
-		if (!slug) return json({ error: "No stall" }, 400);
-		const r = await saveStall(token ?? null, slug);
-		return withBuyerCookie(json({ token: r.buyer.token, saved: r.saved }), r.buyer.token);
+		const { slug } = (await req.json().catch(() => ({}))) as { slug?: string };
+		const st = slug ? await sellerBySlug(slug) : null;
+		if (!st) return json({ error: "No stall" }, 400);
+		const who = buyer ?? (await anonymousBuyer());
+		const saved = await toggleSaved(who.id, st.id);
+		return withSession(json({ saved }), who.token);
 	}
 
 	if (path === "/api/order" && req.method === "POST") {
+		if (!signedIn(buyer)) return json({ signin: true }, 401);
 		try {
-			const body = await req.json();
-			const r = await placeOrder(body as any, base);
-			return withBuyerCookie(json({ orderId: r.orderId, token: r.buyer.token, link: r.link }), r.buyer.token);
+			const body = (await req.json()) as Record<string, unknown>;
+			const r = await placeOrder({ ...(body as any), token: buyer!.token, phone: buyer!.phone ?? "" }, base);
+			return json({ orderId: r.orderId, link: `${base}/o/${r.orderId}` });
 		} catch (e) {
 			return json({ error: (e as Error).message }, 400);
 		}
@@ -190,49 +210,88 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 
 	mm = m(/^\/api\/again\/(\d+)$/);
 	if (mm && req.method === "POST") {
-		const token = url.searchParams.get("t");
-		const buyer = token ? await getOrCreateBuyer(token) : null;
-		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer?.id ?? -1).first<Order>();
-		const s = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
-		if (!o || !s || !buyer) return html(notFoundPage("order"), 404);
+		if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=/orders`, 303);
+		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer!.id).first<Order>();
+		const st = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
+		if (!o || !st) return html(notFoundPage("order"), 404);
 		const items = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id > 0).map((i) => ({ product_id: i.product_id, qty: i.qty }));
 		const note = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id === 0).map((i) => i.name.replace(/^ملاحظة: /, "")).join(" ");
 		const r = await placeOrder(
-			{ token, slug: s.slug!, items, note: note || undefined, name: buyer.name ?? "", phone: buyer.phone ?? "", emirate: buyer.emirate ?? "", address: buyer.address ?? "", consent_updates: Boolean(buyer.consent_updates) },
+			{ token: buyer!.token, slug: st.slug!, items, note: note || undefined, name: buyer!.name ?? "", phone: buyer!.phone ?? "", emirate: buyer!.emirate ?? "", address: buyer!.address ?? "", consent_updates: Boolean(buyer!.consent_updates) },
 			base,
 		);
-		await logEvent("reorder", { from_order: o.id, order_id: r.orderId }, s.id, buyer.id);
-		return Response.redirect(r.link, 303);
+		await logEvent("reorder", { from_order: o.id, order_id: r.orderId }, st.id, buyer!.id);
+		return Response.redirect(`${base}/o/${r.orderId}`, 303);
 	}
 
 	mm = m(/^\/o\/(\d+)$/);
 	if (mm) {
-		const token = url.searchParams.get("t") ?? "";
+		// The owner (signed in), or anyone holding the order's private link (?t=, from older messages).
+		const tok = url.searchParams.get("t");
 		const o = await db()
-			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND b.token = ?")
-			.bind(Number(mm[1]), token)
+			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND (b.id = ? OR b.token = ?)")
+			.bind(Number(mm[1]), buyer?.id ?? -1, tok ?? "-")
 			.first<Order>();
-		if (!o) return html(notFoundPage("order"), 404);
-		const s = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;
-		return html(orderPage(o, s, token));
+		if (!o) return signedIn(buyer) ? html(notFoundPage("order"), 404) : Response.redirect(`${base}/signin?next=${encodeURIComponent(path)}`, 303);
+		const st = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;
+		const its = (await db().prepare("SELECT * FROM products WHERE seller_id = ?").bind(o.seller_id).all<Product>()).results;
+		return html(orderScreen({ buyer, order: o, s: st, itemNames: itemNameMap(its) }));
 	}
 
-	mm = m(/^\/me(?:\/([\w]+))?$/);
-	if (mm) {
-		// No token in the link: use the one this browser was given with its last order or saved stall.
-		const remembered = /(?:^|;\s*)zad_buyer=([0-9a-f]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
-		if ((!mm[1] || mm[1] === "new") && remembered) return Response.redirect(`${base}/me/${remembered}`, 303);
-		const token = mm[1] && mm[1] !== "new" ? mm[1] : null;
-		const buyer = await getOrCreateBuyer(token);
-		const stalls = await savedStalls(buyer.id);
+	if (path === "/saved") {
+		const stalls = buyer
+			? (
+					await db()
+						.prepare("SELECT s.* FROM saved v JOIN sellers s ON s.id = v.seller_id WHERE v.buyer_id = ? AND s.status != 'hidden' ORDER BY v.created_at DESC")
+						.bind(buyer.id)
+						.all<Seller>()
+				).results
+			: [];
+		return html(savedScreen({ buyer, stalls: await withProducts(stalls) }));
+	}
+	if (path === "/orders") {
+		if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=/orders`, 303);
 		const orders = (
 			await db()
 				.prepare("SELECT o.*, s.slug AS slug, s.name AS name, s.name_ar AS name_ar FROM orders o JOIN sellers s ON s.id = o.seller_id WHERE o.buyer_id = ? ORDER BY o.id DESC")
-				.bind(buyer.id)
-				.all<Order & { slug: string; name: string; name_ar: string | null }>()
+				.bind(buyer!.id)
+				.all<Order & { slug: string; name: string | null; name_ar: string | null }>()
 		).results;
-		return withBuyerCookie(html(mePage(buyer.token, stalls, orders)), buyer.token);
+		const its = (
+			await db().prepare("SELECT p.* FROM products p WHERE p.seller_id IN (SELECT seller_id FROM orders WHERE buyer_id = ?)").bind(buyer!.id).all<Product>()
+		).results;
+		return html(ordersScreen({ buyer: buyer!, orders, itemNames: itemNameMap(its) }));
 	}
+	if (path === "/account") {
+		if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=/account`, 303);
+		if (req.method === "POST") {
+			const fd = await req.formData();
+			const name = cleanText(fd.get("name"), 60) || buyer!.name;
+			const emirate = EMIRATES.some(([v]) => v === fd.get("emirate")) ? String(fd.get("emirate")) : null;
+			await db().prepare("UPDATE buyers SET name = ?, emirate = ?, address = ? WHERE id = ?").bind(name, emirate, cleanText(fd.get("address"), 300) || null, buyer!.id).run();
+			return Response.redirect(`${base}/account?saved=1`, 303);
+		}
+		return html(accountScreen({ buyer: buyer!, saved: url.searchParams.has("saved") }));
+	}
+	if (path === "/signin") {
+		const next = url.searchParams.get("next") ?? "/";
+		const safeNext = /^\/[\w\-/?=&.%]*$/.test(next) && !next.startsWith("//") ? next : "/";
+		if (signedIn(buyer)) return Response.redirect(`${base}${safeNext}`, 303);
+		return html(signinScreen({ buyer, next: safeNext }));
+	}
+	if (path === "/api/auth/check" && req.method === "POST") {
+		const { phone } = (await req.json().catch(() => ({}))) as { phone?: string };
+		const r = await accountExists(phone ?? "");
+		return json({ ok: Boolean(r.phone), exists: r.exists });
+	}
+	if (path === "/api/auth" && req.method === "POST") {
+		const v = (await req.json().catch(() => ({}))) as { phone?: string; pin?: string; name?: string };
+		const r = await signInOrUp({ phone: v.phone ?? "", pin: v.pin ?? "", name: v.name }, buyer);
+		if (!r.ok) return json({ error: { phone: "v.errPhone", pin: "v.errPin", name: "v.errName", wrong: "v.wrong", locked: "v.locked" }[r.error] }, 400);
+		return withSession(json({ ok: true, created: r.created }), r.token);
+	}
+	if (path === "/signout" && req.method === "POST") return withSession(Response.redirect(`${base}/`, 303), null);
+	if (path === "/me" || path.startsWith("/me/")) return Response.redirect(`${base}/${signedIn(buyer) ? "orders" : "saved"}`, 303);
 
 	// ---- Tester feedback ----
 	if (path === "/feedback" && req.method === "GET") {

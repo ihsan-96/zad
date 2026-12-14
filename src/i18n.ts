@@ -8,6 +8,9 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { STRINGS } from "./strings.ts";
+import { TL } from "./strings-tl.ts";
+
+for (const [k, v] of Object.entries(TL)) if (STRINGS[k]) STRINGS[k].tl = v;
 
 export const LANGS = {
 	en: { name: "English", dir: "ltr", locale: "en-AE", font: null },
@@ -15,6 +18,7 @@ export const LANGS = {
 	hi: { name: "हिन्दी", dir: "ltr", locale: "hi-IN-u-nu-latn", font: "Noto+Sans+Devanagari:wght@400;500;600;700" },
 	ur: { name: "اردو", dir: "rtl", locale: "ur-PK-u-nu-latn", font: "Noto+Nastaliq+Urdu:wght@400;600;700" },
 	ml: { name: "മലയാളം", dir: "ltr", locale: "ml-IN-u-nu-latn", font: "Noto+Sans+Malayalam:wght@400;500;600;700" },
+	tl: { name: "Tagalog", dir: "ltr", locale: "fil-PH", font: null },
 } as const;
 
 export type Lang = keyof typeof LANGS;
@@ -42,7 +46,9 @@ export function pickLang(req: Request, url: URL): { lang: Lang; fromQuery: boole
 	const cookie = /(?:^|;\s*)zad_lang=([a-z]{2})/.exec(req.headers.get("cookie") ?? "")?.[1];
 	if (isLang(cookie)) return { lang: cookie, fromQuery: false };
 	for (const part of (req.headers.get("accept-language") ?? "").split(",")) {
-		const code = part.trim().slice(0, 2).toLowerCase();
+		const raw = part.trim().toLowerCase();
+		if (raw.startsWith("fil") || raw.startsWith("tl")) return { lang: "tl", fromQuery: false };
+		const code = raw.slice(0, 2);
 		if (isLang(code)) return { lang: code, fromQuery: false };
 	}
 	return { lang: "en", fromQuery: false };
