@@ -23,7 +23,7 @@ function tabsFor(cur: VTab | null, b: Account | null): Tab[] {
 	tabs.push(
 		signedIn(b)
 			? { href: "/account", icon: "user", label: t("v.tab.account"), current: cur === "account" }
-			: { href: "/signin", icon: "user", label: t("v.tab.signin"), current: cur === "account" },
+			: { href: "/signin", icon: "user", label: t("v.tab.signin"), current: cur === "account", auth: true },
 	);
 	return tabs;
 }
@@ -39,6 +39,8 @@ interface ScreenOpts {
 	bottom?: string;
 	strings?: string[];
 	description?: string;
+	/** The sign-in page itself does not need the sheet. */
+	noSheet?: boolean;
 }
 
 /** The app frame for every visitor screen. */
@@ -51,18 +53,30 @@ export function screen(pageTitle: string, body: string, o: ScreenOpts) {
 		: `<header class="appbar"><div class="appbar-in">
 <a class="logo" href="/"><span class="logo-mark" aria-hidden="true">ز</span><span class="logo-txt">${t("v.brand")}<small>${esc(t("v.brandSub"))}</small></span></a>
 <div class="appbar-act">${o.actions ?? ""}${langMenu()}</div></div></header>`;
-	return shell(pageTitle, `${o.bottom ? `<div class="actionbar"><div class="actionbar-in">${o.bottom}</div></div>` : ""}<main class="app-main" id="top">${body}</main>`, {
+	const sheet = !signedIn(o.buyer) && !o.noSheet;
+	return shell(pageTitle, `${o.bottom ? `<div class="actionbar"><div class="actionbar-in">${o.bottom}</div></div>` : ""}<main class="app-main" id="top">${body}</main>${sheet ? authSheet() : ""}${BACK_JS}`, {
 		topbar: bar,
 		noFooter: true,
 		tabs: o.bottom ? undefined : tabsFor(o.tab, o.buyer),
 		focus: Boolean(o.bottom),
 		extraHead: APP_CSS,
-		clientStrings: clientStrings(["v.saved", "v.unsaved", "v.saveFail", "stall.copied", ...(o.strings ?? [])]),
+		clientStrings: clientStrings(["v.saved", "v.unsaved", "v.saveFail", "stall.copied", ...(sheet ? AUTH_STRINGS : []), ...(o.strings ?? [])]),
 		description: o.description,
 	}).replace("<body", `<body data-app${o.bottom ? " data-action" : ""}`);
 }
 
+/** Back goes where the visitor came from on this site (skipping sign-in), else to the screen's parent. */
+const BACK_JS = `<script>window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});document.querySelectorAll('[data-back]').forEach(a=>a.addEventListener('click',e=>{try{const r=document.referrer?new URL(document.referrer):null;
+if(r&&r.origin===location.origin&&!r.pathname.startsWith('/signin')&&!r.pathname.endsWith('/checkout')&&r.pathname!==location.pathname&&history.length>1){e.preventDefault();history.back()}}catch(x){}}))</script>`;
+
 const APP_CSS = `<style>
+.sheet{position:fixed;inset:0;z-index:60;visibility:hidden}
+.sheet.open{visibility:visible}
+.sheet-bg{position:absolute;inset:0;background:rgba(20,18,15,.42);opacity:0;transition:opacity .2s}
+.sheet.open .sheet-bg{opacity:1}
+.sheet-panel{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:92dvh;overflow:auto;background:var(--surface);border-radius:20px 20px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(20,18,15,.18);transform:translateY(100%);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.sheet.open .sheet-panel{transform:none}
+.sheet-grip{width:40px;height:4px;border-radius:2px;background:var(--border-strong);margin:0 auto 12px}
 body[data-app]{background:var(--bg)}
 .appbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.96);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--border)}
 .appbar-in{max-width:720px;margin:0 auto;height:56px;padding:0 8px 0 14px;display:flex;align-items:center;gap:8px}
@@ -308,7 +322,7 @@ render();
 			back: "/",
 			title: txt(title),
 			actions: `<button type="button" class="ib" id="share" aria-label="${esc(t("stall.share"))}">${icon("share", 20)}</button>${heartBtn(s.slug, o.saved)}`,
-			bottom: `<div class="sum"><small id="cN"></small><b id="cT">${aed(0)}</b></div><a class="btn btn-primary" id="go" href="/s/${esc(s.slug)}/checkout" disabled>${esc(t("v.continue"))}</a>`,
+			bottom: `<div class="sum"><small id="cN"></small><b id="cT">${aed(0)}</b></div><a class="btn btn-primary" id="go" href="/s/${esc(s.slug)}/checkout"${signedIn(o.buyer) ? "" : ` data-auth data-next="/s/${esc(s.slug)}/checkout"`} disabled>${esc(t("v.continue"))}</a>`,
 			strings: ["co.items"],
 		},
 	);
@@ -352,9 +366,9 @@ document.getElementById('place').onclick=async()=>{const f=document.getElementBy
 const b=document.getElementById('place');busy(b,true);
 const items=Object.keys(cart).filter(id=>P[id]&&cart[id]>0).map(id=>({product_id:+id,qty:cart[id]}));
 const r=await fetch('/api/order',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({slug:SLUG,items,note:f.note.value,name:f.name.value,emirate:f.emirate.value,address:f.address.value,consent_updates:f.consent.checked})}).then(r=>r.json()).catch(()=>({error:tr('co.failed')}));
-if(r.signin){location.href='/signin?next='+encodeURIComponent(location.pathname);return}
+if(r.signin){if(window.openAuth){busy(b,false);openAuth(location.pathname)}else location.href='/signin?next='+encodeURIComponent(location.pathname);return}
 if(r.error){busy(b,false);toast(r.error);return}
-sessionStorage.removeItem('zadCart:'+SLUG);location.href=r.link};
+sessionStorage.removeItem('zadCart:'+SLUG);location.replace(r.link)};
 </script>`,
 		{
 			tab: null,
@@ -369,11 +383,13 @@ sessionStorage.removeItem('zadCart:'+SLUG);location.href=r.link};
 
 /* ----------------------------------------------------------------- sign in */
 
-export function signinScreen(o: { buyer: Account | null; next: string }) {
-	return screen(
-		`${t("v.signinTitle")} · Zad`,
-		`<div style="padding:8px 2px 0"><h1 style="font-size:24px">${esc(t("v.signinTitle"))}</h1><p class="muted" style="margin-top:6px">${esc(t("v.signinLead"))}</p></div>
-<form id="auth" class="card" novalidate>
+/**
+ * Sign in or sign up: phone, then PIN (new numbers also give a name and confirm the PIN).
+ * Used inside the bottom sheet on every screen, and as a full page for links that need sign-in.
+ * After success: go to `next` (replacing this step in history) or reload the current screen.
+ */
+function authBlock(next: string | null) {
+	return `<form id="auth" novalidate autocomplete="on">
 <div class="f" id="stPhone"><label class="label" for="phone">${esc(t("co.phone"))}</label><input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="05X XXX XXXX" required></div>
 <div id="stPin" class="hidden">
 <p class="small muted" id="who" style="margin-top:14px"></p>
@@ -381,38 +397,61 @@ export function signinScreen(o: { buyer: Account | null; next: string }) {
 <div class="f"><label class="label" for="pin" id="pinL"></label><input class="input pin" id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{4}" maxlength="4" dir="ltr"></div>
 <div class="f hidden" id="pin2F"><label class="label" for="pin2">${esc(t("v.confirmPin"))}</label><input class="input pin" id="pin2" name="pin2" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4}" maxlength="4" dir="ltr"></div>
 <p class="small muted" id="pinHint" style="margin-top:8px"></p>
-<button type="button" class="btn btn-ghost btn-sm" id="change" style="margin-top:8px">${esc(t("v.otherNumber"))}</button>
+<button type="button" class="btn btn-ghost btn-sm" id="change" style="margin-top:6px">${esc(t("v.otherNumber"))}</button>
 </div>
 <div id="err" class="hidden" style="margin-top:12px"></div>
+<button type="submit" class="btn btn-primary btn-block" id="authGo" style="--h:52px;font-size:16px;font-weight:600;border-radius:12px;margin-top:18px"><span class="spin"></span><span class="t">${esc(t("v.continue"))}</span></button>
+<p class="small muted" style="margin-top:10px;text-align:center">${esc(t("v.signinWhy"))}</p>
 </form>
-<p class="small muted" style="margin-top:12px;text-align:center">${esc(t("v.signinWhy"))}</p>
 <script>
-const NEXT=${JSON.stringify(o.next)},f=document.getElementById('auth'),btn=document.getElementById('next'),err=document.getElementById('err');let step='phone',exists=false;
+(()=>{let NEXT=${JSON.stringify(next)};const f=document.getElementById('auth'),btn=document.getElementById('authGo'),err=document.getElementById('err');let step='phone',exists=false;
+window.zadAuthNext=v=>{NEXT=v};
 function showErr(m){err.innerHTML=${JSON.stringify(alert("<span></span>", "danger"))};err.querySelector('span').textContent=m;err.classList.remove('hidden')}
 async function go(){err.classList.add('hidden');
 if(step==='phone'){const ph=f.phone.value.trim();if(!ph){f.phone.focus();return}busy(btn,true);
 const r=await fetch('/api/auth/check',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:ph})}).then(r=>r.json()).catch(()=>({}));busy(btn,false);
 if(!r.ok){showErr(tr('v.errPhone'));return}exists=r.exists;step='pin';document.getElementById('stPin').classList.remove('hidden');f.phone.readOnly=true;
-document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('pin2F').classList.toggle('hidden',exists);f.pin.autocomplete=exists?'current-password':'new-password';document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');
-document.getElementById('pinL').textContent=tr(exists?'v.enterPin':'v.createPin');document.getElementById('pinHint').textContent=tr(exists?'v.pinForgot':'v.pinRemember');
+document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('pin2F').classList.toggle('hidden',exists);f.pin.autocomplete=exists?'current-password':'new-password';
+document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');document.getElementById('pinL').textContent=tr(exists?'v.enterPin':'v.createPin');document.getElementById('pinHint').textContent=tr(exists?'v.pinForgot':'v.pinRemember');
 btn.querySelector('.t').textContent=tr(exists?'v.signin':'v.createAcc');(exists?f.pin:f.name).focus();return}
 const pin=f.pin.value.trim();if(!/^\\d{4}$/.test(pin)){showErr(tr('v.errPin'));f.pin.focus();return}if(!exists&&!f.name.value.trim()){f.name.focus();return}
 if(!exists&&f.pin2.value!==pin){if(f.pin2.value.length===4){showErr(tr('v.pinMismatch'));f.pin2.value=''}f.pin2.focus();return}
 busy(btn,true);const r=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:f.phone.value,pin,name:f.name.value})}).then(r=>r.json()).catch(()=>({error:'v.errGeneric'}));
-if(r.ok){location.href=NEXT;return}busy(btn,false);showErr(tr(r.error||'v.errGeneric'))}
-btn.onclick=go;f.onsubmit=e=>{e.preventDefault();go()};f.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}});
+if(r.ok){if(!NEXT)location.reload();else if(document.getElementById('authSheet'))location.href=NEXT;else location.replace(NEXT);return}busy(btn,false);showErr(tr(r.error||'v.errGeneric'))}
+f.onsubmit=e=>{e.preventDefault();go()};
 f.pin.addEventListener('input',()=>{f.pin.value=f.pin.value.replace(/\\D/g,'').slice(0,4);if(f.pin.value.length===4){if(exists)go();else f.pin2.focus()}});
 f.pin2.addEventListener('input',()=>{f.pin2.value=f.pin2.value.replace(/\\D/g,'').slice(0,4);if(f.pin2.value.length===4&&f.name.value.trim())go()});
 document.getElementById('change').onclick=()=>{step='phone';f.phone.readOnly=false;document.getElementById('stPin').classList.add('hidden');f.pin.value='';f.pin2.value='';btn.querySelector('.t').textContent=tr('v.continue');f.phone.focus()};
-</script>`,
-		{
-			tab: "account",
-			buyer: o.buyer,
-			back: "/",
-			title: esc(t("v.signinTitle")),
-			bottom: `<button type="button" class="btn btn-primary" id="next"><span class="spin"></span><span class="t">${esc(t("v.continue"))}</span></button>`,
-			strings: ["v.pinMismatch", "v.errPhone", "v.errPin", "v.errGeneric", "v.welcomeBack", "v.newHere", "v.enterPin", "v.createPin", "v.pinForgot", "v.pinRemember", "v.signin", "v.createAcc", "v.continue", "v.wrong", "v.locked", "v.errName"],
-		},
+})();
+</script>`;
+}
+
+const AUTH_STRINGS = ["v.pinMismatch", "v.errPhone", "v.errPin", "v.errGeneric", "v.welcomeBack", "v.newHere", "v.enterPin", "v.createPin", "v.pinForgot", "v.pinRemember", "v.signin", "v.createAcc", "v.continue", "v.wrong", "v.locked", "v.errName"];
+
+/** The bottom sheet: on every screen for signed-out visitors. Any link with data-auth opens it. */
+function authSheet() {
+	return `<div class="sheet" id="authSheet" aria-hidden="true"><div class="sheet-bg" data-close></div>
+<div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="authT">
+<div class="sheet-grip" aria-hidden="true"></div>
+<div class="cluster" style="justify-content:space-between;align-items:flex-start"><div><h2 id="authT" style="font-size:20px">${esc(t("v.signinTitle"))}</h2><p class="muted small" style="margin-top:4px">${esc(t("v.signinLead"))}</p></div>
+<button type="button" class="ib" data-close aria-label="${esc(t("v.close"))}">${icon("x", 20)}</button></div>
+<div style="margin-top:14px">${authBlock(null)}</div></div></div>
+<script>
+(()=>{const sh=document.getElementById('authSheet');
+window.openAuth=next=>{window.zadAuthNext(next||null);sh.classList.add('open');sh.setAttribute('aria-hidden','false');setTimeout(()=>document.getElementById('phone').focus(),250)};
+const close=()=>{sh.classList.remove('open');sh.setAttribute('aria-hidden','true')};
+sh.querySelectorAll('[data-close]').forEach(x=>x.onclick=close);document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-auth]');if(!a)return;e.preventDefault();openAuth(a.dataset.next||null)});
+})();
+</script>`;
+}
+
+export function signinScreen(o: { buyer: Account | null; next: string }) {
+	return screen(
+		`${t("v.signinTitle")} · Zad`,
+		`<div style="padding:8px 2px 0"><h1 style="font-size:24px">${esc(t("v.signinTitle"))}</h1><p class="muted" style="margin-top:6px">${esc(t("v.signinLead"))}</p></div>
+<div class="card">${authBlock(o.next)}</div>`,
+		{ tab: "account", buyer: o.buyer, back: "/", title: esc(t("v.signinTitle")), noSheet: true, strings: AUTH_STRINGS },
 	);
 }
 
@@ -427,7 +466,7 @@ ${
 		? `<div class="rows" data-unsave-removes>${o.stalls.map((x) => stallRow(x.s, x.photo, x.products, true)).join("")}</div>`
 		: `<div class="rows"><div class="empty-s">${icon("heart", 30)}<h3>${esc(t("me.noSaved"))}</h3><p>${esc(t("v.savedEmpty"))}</p><a class="btn btn-primary" style="margin-top:14px" href="/">${esc(t("me.browse"))}</a></div></div>`
 }
-${!signedIn(o.buyer) && o.stalls.length ? `<p class="small muted" style="margin-top:12px;text-align:center"><a href="/signin?next=/saved">${esc(t("v.signinToKeep"))}</a></p>` : ""}
+${!signedIn(o.buyer) && o.stalls.length ? `<p class="small muted" style="margin-top:12px;text-align:center"><a href="/signin?next=/saved" data-auth>${esc(t("v.signinToKeep"))}</a></p>` : ""}
 ${SAVE_JS}`,
 		{ tab: "saved", buyer: o.buyer },
 	);
@@ -512,7 +551,7 @@ ${o.saved ? `<div style="margin-top:12px">${alert(esc(t("v.savedDetails")), "suc
 <form method="post" action="/signout"><button class="linkrow" style="color:var(--danger)">${icon("logout", 18)}${esc(t("v.signout"))}</button></form>
 </nav>
 <p class="small faint" style="text-align:center;margin-top:18px">${esc(t("foot.built"))} · <a href="/seller">${esc(t("nav.sellers"))}</a></p>`,
-		{ tab: "account", buyer: b },
+		{ tab: "account", buyer: b, actions: `<form method="post" action="/signout" style="display:inline"><button class="ib" aria-label="${esc(t("v.signout"))}" title="${esc(t("v.signout"))}">${icon("logout", 20)}</button></form>` },
 	);
 }
 

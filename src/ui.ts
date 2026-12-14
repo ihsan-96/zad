@@ -558,6 +558,8 @@ export interface Tab {
 	/** A count shown on the tab, e.g. orders waiting. */
 	badge?: number;
 	id?: string;
+	/** Opens the sign-in sheet instead of navigating (the link still works without JavaScript). */
+	auth?: boolean;
 }
 
 function tabsFor(o: ShellOpts): Tab[] | null {
@@ -574,7 +576,7 @@ function tabBar(tabs: Tab[]) {
 	return `<nav class="tabbar" aria-label="${t("nav.main")}">${tabs
 		.map(
 			(x) =>
-				`<a href="${esc(x.href)}"${x.current ? ' aria-current="page"' : ""}${x.id ? ` data-id="${x.id}"` : ""}>${icon(x.icon, 22)}<span>${esc(x.label)}</span>${x.badge ? `<b class="dot">${x.badge}</b>` : ""}</a>`,
+				`<a href="${esc(x.href)}"${x.current ? ' aria-current="page"' : ""}${x.id ? ` data-id="${x.id}"` : ""}${x.auth ? " data-auth" : ""}>${icon(x.icon, 22)}<span>${esc(x.label)}</span>${x.badge ? `<b class="dot">${x.badge}</b>` : ""}</a>`,
 		)
 		.join("")}</nav>`;
 }

@@ -18,7 +18,7 @@ import { shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type Chat
 import { codePage, joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, loginPage, SELLS, TOWNS } from "./join.ts";
 import { checkLoginCode, readFreeText, sendLoginCode, signInHelp } from "./signin.ts";
 import { fillAllNames, fillNames } from "./names.ts";
-import { accountExists, anonymousBuyer, currentBuyer, savedIds, signedIn, signInOrUp, toggleSaved, withSession, type Account } from "./account.ts";
+import { accountExists, anonymousBuyer, currentBuyer, endSession, savedIds, signedIn, signInOrUp, startSession, toggleSaved, withAnon, type Account } from "./account.ts";
 import { itemNameMap, accountScreen, checkoutScreen, findScreen, orderScreen, ordersScreen, savedScreen, signinScreen, spotForm, stallScreen } from "./visitorUi.ts";
 import { esc } from "./ui.ts";
 import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
@@ -69,6 +69,12 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	const base = url.origin;
 	const path = url.pathname;
 	const m = (re: RegExp) => path.match(re);
+
+	// Forms and APIs only accept posts from this site (the WhatsApp webhook comes from Meta's servers without an Origin).
+	if (req.method === "POST" && path !== "/seller/whatsapp") {
+		const origin = req.headers.get("origin");
+		if (origin && origin !== url.origin) return new Response("forbidden", { status: 403 });
+	}
 
 	// ---- WhatsApp webhook (seller channel) ----
 	if (path === "/seller/whatsapp" && req.method === "GET") {
@@ -194,7 +200,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		if (!st) return json({ error: "No stall" }, 400);
 		const who = buyer ?? (await anonymousBuyer());
 		const saved = await toggleSaved(who.id, st.id);
-		return withSession(json({ saved }), who.token);
+		return buyer ? json({ saved }) : withAnon(json({ saved }), who.token);
 	}
 
 	if (path === "/api/order" && req.method === "POST") {
@@ -271,9 +277,9 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const v = (await req.json().catch(() => ({}))) as { phone?: string; pin?: string; name?: string };
 		const r = await signInOrUp({ phone: v.phone ?? "", pin: v.pin ?? "", name: v.name }, buyer);
 		if (!r.ok) return json({ error: { phone: "v.errPhone", pin: "v.errPin", name: "v.errName", wrong: "v.wrong", locked: "v.locked" }[r.error] }, 400);
-		return withSession(json({ ok: true, created: r.created }), r.token);
+		return startSession(json({ ok: true, created: r.created }), r.buyerId);
 	}
-	if (path === "/signout" && req.method === "POST") return withSession(Response.redirect(`${base}/`, 303), null);
+	if (path === "/signout" && req.method === "POST") return endSession(req, Response.redirect(`${base}/`, 303));
 	if (path === "/me" || path.startsWith("/me/")) return Response.redirect(`${base}/${signedIn(buyer) ? "orders" : "saved"}`, 303);
 
 	// ---- Tester feedback ----

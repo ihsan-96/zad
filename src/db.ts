@@ -114,6 +114,14 @@ const UPGRADES = [
 	"ALTER TABLE orders ADD COLUMN ref TEXT",
 	"UPDATE orders SET ref = substr(upper(hex(randomblob(2))),1,4) || '-' || substr(upper(hex(randomblob(2))),1,4) WHERE ref IS NULL",
 	"CREATE UNIQUE INDEX IF NOT EXISTS orders_ref ON orders(ref)",
+	// Visitor sessions: the cookie holds a random id; only its hash is stored. Signing out deletes the row.
+	`CREATE TABLE IF NOT EXISTS sessions (
+		id_hash TEXT PRIMARY KEY,
+		buyer_id INTEGER NOT NULL,
+		created_at TEXT DEFAULT (datetime('now')),
+		expires_at TEXT NOT NULL
+	)`,
+	"CREATE INDEX IF NOT EXISTS sessions_buyer ON sessions(buyer_id)",
 	`CREATE TABLE IF NOT EXISTS saved (
 		buyer_id INTEGER NOT NULL,
 		seller_id INTEGER NOT NULL,

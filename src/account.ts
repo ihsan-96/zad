@@ -6,7 +6,10 @@
 import { env } from "cloudflare:workers";
 import { cleanText, db, logEvent, normalisePhone, randomToken, type Buyer } from "./db.ts";
 
-export const SESSION = "zad_buyer";
+/** Signed-in session (random id, hash stored server-side) and, before sign-in, an anonymous buyer for saved stalls. */
+export const SESSION = "zad_s";
+const ANON = "zad_anon";
+const SESSION_DAYS = 180;
 const MAX_FAILS = 5;
 
 export interface Account extends Buyer {
@@ -17,24 +20,61 @@ export interface Account extends Buyer {
 
 export const signedIn = (b: Account | null): b is Account => Boolean(b?.pin_hash);
 
-export function sessionToken(req: Request): string | null {
-	return new RegExp(`(?:^|;\\s*)${SESSION}=([0-9a-f]+)`).exec(req.headers.get("cookie") ?? "")?.[1] ?? null;
+const cookie = (req: Request, name: string) => new RegExp(`(?:^|;\\s*)${name}=([0-9a-f]+)`).exec(req.headers.get("cookie") ?? "")?.[1] ?? null;
+
+async function sha256(v: string) {
+	const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
+	return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** The signed-in buyer (from a live session), else this browser's anonymous buyer, else null. */
 export async function currentBuyer(req: Request): Promise<Account | null> {
-	const tok = sessionToken(req);
-	if (!tok) return null;
-	return db().prepare("SELECT * FROM buyers WHERE token = ?").bind(tok).first<Account>();
+	const sid = cookie(req, SESSION);
+	if (sid) {
+		const b = await db()
+			.prepare("SELECT b.* FROM sessions s JOIN buyers b ON b.id = s.buyer_id WHERE s.id_hash = ? AND s.expires_at > datetime('now') AND b.pin_hash IS NOT NULL")
+			.bind(await sha256(sid))
+			.first<Account>();
+		if (b) return b;
+	}
+	const anon = cookie(req, ANON);
+	if (anon) return db().prepare("SELECT * FROM buyers WHERE token = ? AND pin_hash IS NULL").bind(anon).first<Account>();
+	return null;
 }
 
-export function withSession(res: Response, token: string | null) {
+const set = (name: string, value: string, days: number) =>
+	`${name}=${value}; Path=/; Max-Age=${days * 86400}; HttpOnly; Secure; SameSite=Lax`;
+
+/** Starts a new session for the buyer (a fresh id on every sign-in) and forgets the anonymous cookie. */
+export async function startSession(res: Response, buyerId: number): Promise<Response> {
+	const a = new Uint8Array(32);
+	crypto.getRandomValues(a);
+	const sid = Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+	await db()
+		.prepare(`INSERT INTO sessions (id_hash, buyer_id, expires_at) VALUES (?, ?, datetime('now', '+${SESSION_DAYS} days'))`)
+		.bind(await sha256(sid), buyerId)
+		.run();
+	await db().prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
 	const r = new Response(res.body, res);
-	r.headers.append(
-		"set-cookie",
-		token
-			? `${SESSION}=${token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`
-			: `${SESSION}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
-	);
+	r.headers.append("set-cookie", set(SESSION, sid, SESSION_DAYS));
+	r.headers.append("set-cookie", set(ANON, "", 0));
+	return r;
+}
+
+/** Signs out: deletes the session on the server and clears the cookies. */
+export async function endSession(req: Request, res: Response): Promise<Response> {
+	const sid = cookie(req, SESSION);
+	if (sid) await db().prepare("DELETE FROM sessions WHERE id_hash = ?").bind(await sha256(sid)).run();
+	const r = new Response(res.body, res);
+	r.headers.append("set-cookie", set(SESSION, "", 0));
+	r.headers.append("set-cookie", set(ANON, "", 0));
+	return r;
+}
+
+/** Remembers this browser's anonymous buyer (for saving stalls before sign-in). */
+export function withAnon(res: Response, token: string) {
+	const r = new Response(res.body, res);
+	r.headers.append("set-cookie", set(ANON, token, 365));
 	return r;
 }
 
@@ -58,7 +98,7 @@ export async function accountExists(rawPhone: string): Promise<{ phone: string |
 	return { phone, exists: Boolean(b) };
 }
 
-export type AuthResult = { ok: true; token: string; created: boolean } | { ok: false; error: "phone" | "pin" | "name" | "wrong" | "locked" };
+export type AuthResult = { ok: true; buyerId: number; created: boolean } | { ok: false; error: "phone" | "pin" | "name" | "wrong" | "locked" };
 
 /** Signs in, or creates the account. Moves the current anonymous buyer's saves into the account. */
 export async function signInOrUp(v: { phone: string; pin: string; name?: string }, current: Account | null): Promise<AuthResult> {
@@ -98,7 +138,7 @@ export async function signInOrUp(v: { phone: string; pin: string; name?: string 
 		await db().prepare("DELETE FROM saved WHERE buyer_id = ?").bind(current.id).run();
 	}
 	if (!created) await logEvent("signin", {}, undefined, acct.id);
-	return { ok: true, token: acct.token, created };
+	return { ok: true, buyerId: acct.id, created };
 }
 
 /* ------------------------------------------------------------- saved stalls */
