@@ -935,4 +935,13 @@ export const STRINGS: Record<string, Entry> = {
 	"con.signin": { en: "Sellers who need help signing in", ar: "بائعين يحتاجون مساعدة في الدخول" },
 	"con.signinSub": { en: "Call them, check it is them, then send their shop link on WhatsApp. Last 3 days.", ar: "اتصل فيهم وتأكد إنه هم، ثم أرسل رابط محلهم على واتساب. آخر 3 أيام." },
 	"con.shopLink": { en: "Shop link", ar: "رابط المحل" },
+
+	"badge.demo": { en: "Demo stall", ar: "محل تجريبي", hi: "डेमो स्टॉल", ur: "ڈیمو اسٹال", ml: "ഡെമോ സ്റ്റാൾ" },
+	"demo.notice": {
+		en: "This is a demo stall for testing Zad. Try ordering: nothing is charged and the order goes to the Zad team, not a real seller.",
+		ar: "هذا محل تجريبي لاختبار زاد. جرّب الطلب: ما في أي دفع، والطلب يروح لفريق زاد مو لبائع حقيقي.",
+		hi: "यह ज़ाद को आज़माने के लिए एक डेमो स्टॉल है। ऑर्डर करके देखें: कोई पैसा नहीं लगेगा और ऑर्डर ज़ाद टीम को जाएगा, किसी असली विक्रेता को नहीं।",
+		ur: "یہ زاد آزمانے کے لیے ایک ڈیمو اسٹال ہے۔ آرڈر کر کے دیکھیں: کوئی رقم نہیں لی جائے گی اور آرڈر زاد ٹیم کو جائے گا، کسی اصل فروخت کنندہ کو نہیں۔",
+		ml: "സാദ് പരീക്ഷിക്കാനുള്ള ഒരു ഡെമോ സ്റ്റാളാണിത്. ഓർഡർ ചെയ്തു നോക്കൂ: പണമൊന്നും ഈടാക്കില്ല, ഓർഡർ ഒരു യഥാർത്ഥ വിൽപ്പനക്കാരനല്ല, സാദ് ടീമിനാണ് പോകുന്നത്.",
+	},
 };

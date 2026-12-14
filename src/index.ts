@@ -137,7 +137,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	mm = m(/^\/s\/([\w-]+)$/);
 	if (mm) {
 		const s = await sellerBySlug(mm[1]);
-		if (!s) return html(notFoundPage("stall"), 404);
+		if (!s || s.status === "hidden") return html(notFoundPage("stall"), 404);
 		const products = (
 			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(s.id).all<Product>()
 		).results;
@@ -491,6 +491,23 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			if (o) await declineOrder(o.seller_id, o.id, note ?? "seller declined on the phone", "host");
 		}
 		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+	}
+
+	// Host tools for test data: mark a stall as a demo (labelled for visitors) or hide it from the site.
+	mm = m(/^\/seller\/console\/stall\/([\w-]+)\/(demo|hide)$/);
+	if (mm && req.method === "POST") {
+		if (!isAdmin(url)) return json({ error: "forbidden" }, 403);
+		const st = await sellerBySlug(mm[1]);
+		if (!st) return json({ error: "no stall" }, 404);
+		if (mm[2] === "demo") {
+			const fd = await req.formData().catch(() => null);
+			const name = String(fd?.get("name") ?? "").trim();
+			await db().prepare("UPDATE sellers SET source = 'demo', phone = NULL, name = COALESCE(NULLIF(?, ''), name) WHERE id = ?").bind(name, st.id).run();
+		} else {
+			await db().prepare("UPDATE sellers SET status = 'hidden', phone = NULL, web_key = NULL WHERE id = ?").bind(st.id).run();
+		}
+		await logEvent(`stall_${mm[2]}`, {}, st.id);
+		return json({ ok: true, slug: st.slug, action: mm[2] });
 	}
 
 	if (path === "/seller/console/simulate" && req.method === "POST") {

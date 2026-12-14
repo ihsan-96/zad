@@ -31,7 +31,7 @@ const isArabic = (s: string | null | undefined) => /[؀-ۿ]/.test(String(s ?? ""
 const txt = (s: string | null | undefined) => (isArabic(s) ? ar(s) : `<bdi>${esc(s)}</bdi>`);
 
 const sellerBadge = (s: Seller) =>
-	s.claimed ? badge(esc(t("badge.onZad")), "success", "badge") : badge(esc(t("badge.byVisitors")), "neutral", "users");
+	s.source === "demo" ? badge(esc(t("badge.demo")), "warning", "info") : s.claimed ? badge(esc(t("badge.onZad")), "success", "badge") : badge(esc(t("badge.byVisitors")), "neutral", "users");
 
 /** The stall's name in the reader's script first: Arabic for Arabic and Urdu readers, Latin for everyone else. */
 const names = (en: string | null | undefined, arName: string | null | undefined): [string, string | null] => {
@@ -208,6 +208,7 @@ ${cover ? `<img class="thumb" src="/media/${esc(cover)}" alt="${esc(t("stall.pho
 <div class="stall-title"><h1>${txt(title)}</h1>${titleAlt ? txt(titleAlt) : ""}</div>
 ${s.about ? `<p class="muted" dir="auto" style="margin-top:6px;max-width:640px">${esc(s.about)}</p>` : ""}
 <div class="meta" style="margin-top:10px">${s.zone ? `<span>${icon("pin", 14)}<bdi>${esc(s.zone)}</bdi></span>` : ""}${s.town ? `<span>${icon("home", 14)}<bdi>${esc(s.town)}</bdi></span>` : ""}${s.instagram ? `<span>${icon("link", 14)}<bdi>${esc(s.instagram)}</bdi></span>` : ""}${sellerBadge(s)}</div>
+${s.source === "demo" ? `<div style="margin-top:12px">${alert(esc(t("demo.notice")), "warning")}</div>` : ""}
 </div>
 <div class="stall-actions">
 <button type="button" class="btn btn-secondary" id="share">${icon("share")}${esc(t("stall.share"))}</button>
@@ -610,7 +611,7 @@ export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; que
 <p class="lead">${esc(t("sel.lead"))}</p>
 <div class="cluster" style="margin-top:22px"><a class="btn btn-primary btn-lg" href="/join">${icon("store", 18)}${esc(t("sel.create"))}</a><a class="btn btn-secondary btn-lg" href="/seller/shop">${esc(t("sel.mine"))}</a></div>
 ${
-	o.whatsapp
+	false && o.whatsapp
 		? `<p class="faint small" style="margin-top:12px">${esc(t("sel.orWa"))} <a href="${wa}"><bdi dir="ltr">+1 555 643 0741</bdi></a> (${esc(t("sel.waTest"))})</p>`
 		: ""
 }

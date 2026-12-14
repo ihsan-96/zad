@@ -191,6 +191,7 @@ Rules:
 - If the shop has no name, use the name the seller mentions or ask once (set_shop). Give name_en as an English transliteration.
 - upsert_product: use product_id to update an existing or draft product; leave it null to add a new one. Prices are in AED per unit (e.g. per kg, per box, per jar, per piece). Always fill both name_ar and name_en.
 - set_stock with stock 0 means sold out.
+- Never ask about stock or quantity: it is optional. Ask only for a missing price, never for anything else.
 - confirm_order / decline_order (with order_id) only for orders listed as waiting. Example: one order #4 waiting and the seller says "ok send it" → {"actions":[{"type":"confirm_order","order_id":4}],"reply":"..."}.
 - Only, and only when the seller clearly accepts or refuses that order (if several are waiting and the seller is ambiguous, ask which).
 - If the seller asks what to do, explain: send products by voice or photo with price, and confirm orders when they arrive.
