@@ -4,6 +4,7 @@ import {
 	db,
 	logEvent,
 	normalisePhone,
+	orderRef,
 	randomToken,
 	sellerBySlug,
 	sellerByPhone,
@@ -202,18 +203,19 @@ export async function placeOrder(req: OrderRequest, baseUrl: string) {
 		: items;
 	const r = await db()
 		.prepare(
-			"INSERT INTO orders (seller_id, buyer_id, items, subtotal_aed, delivery_fee_aed, fee_payer, status, source) VALUES (?, ?, ?, ?, ?, ?, 'pending', 'web') RETURNING id",
+			"INSERT INTO orders (seller_id, buyer_id, items, subtotal_aed, delivery_fee_aed, fee_payer, status, source, ref) VALUES (?, ?, ?, ?, ?, ?, 'pending', 'web', ?) RETURNING id, ref",
 		)
-		.bind(stall.id, buyer.id, JSON.stringify(allItems), subtotal, fee, stall.fee_payer || "buyer")
-		.first<{ id: number }>();
+		.bind(stall.id, buyer.id, JSON.stringify(allItems), subtotal, fee, stall.fee_payer || "buyer", orderRef())
+		.first<{ id: number; ref: string }>();
 	const orderId = r!.id;
+	const ref = r!.ref;
 	await logEvent("order_placed", { order_id: orderId, subtotal, items: items.length }, stall.id, buyer.id);
 
-	const via = await notifySellerOfOrder(stall, orderId, allItems, subtotal, req.emirate);
+	const via = await notifySellerOfOrder(stall, orderId, ref, allItems, subtotal, req.emirate);
 	const notified = via !== null;
 	await db().prepare("UPDATE orders SET notified_via = ? WHERE id = ?").bind(via ?? "host", orderId).run();
 	await logEvent(notified ? "seller_notified" : "host_call_needed", { order_id: orderId, via }, stall.id, buyer.id);
-	return { orderId, buyer, subtotal, fee, notified, link: `${baseUrl}/o/${orderId}?t=${buyer.token}` };
+	return { orderId, ref, buyer, subtotal, fee, notified, link: `${baseUrl}/o/${ref}` };
 }
 
 /**
@@ -224,6 +226,7 @@ export async function placeOrder(req: OrderRequest, baseUrl: string) {
 export async function notifySellerOfOrder(
 	stall: Seller,
 	orderId: number,
+	ref: string,
 	items: OrderItem[],
 	subtotal: number,
 	emirate: string,
@@ -239,7 +242,7 @@ export async function notifySellerOfOrder(
 	if (recent) {
 		const ok = await sendText(
 			stall.phone,
-			`🛍️ طلب جديد #${orderId} من زبون في ${emirate}:\n${lines.map((l) => "• " + l).join("\n")}\nالمجموع ${subtotal} درهم حسب الأسعار المسجلة. المندوب يمر عليك يوم ${pickup}.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`,
+			`🛍️ طلب جديد ${ref} من زبون في ${emirate}:\n${lines.map((l) => "• " + l).join("\n")}\nالمجموع ${subtotal} درهم حسب الأسعار المسجلة. المندوب يمر عليك يوم ${pickup}.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`,
 		);
 		if (ok) return "text";
 	}
@@ -247,7 +250,7 @@ export async function notifySellerOfOrder(
 		stall.phone,
 		"zad_new_order",
 		"ar",
-		[String(orderId), stall.name_ar ?? stall.name ?? "محلك", emirate, lines.join("، "), String(subtotal), pickup],
+		[ref, stall.name_ar ?? stall.name ?? "محلك", emirate, lines.join("، "), String(subtotal), pickup],
 		[`confirm:${orderId}`, `decline:${orderId}`],
 	);
 	return ok ? "template" : null;

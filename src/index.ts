@@ -202,35 +202,18 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		try {
 			const body = (await req.json()) as Record<string, unknown>;
 			const r = await placeOrder({ ...(body as any), token: buyer!.token, phone: buyer!.phone ?? "" }, base);
-			return json({ orderId: r.orderId, link: `${base}/o/${r.orderId}` });
+			return json({ ref: r.ref, link: `${base}/o/${r.ref}` });
 		} catch (e) {
 			return json({ error: (e as Error).message }, 400);
 		}
 	}
 
-	mm = m(/^\/api\/again\/(\d+)$/);
-	if (mm && req.method === "POST") {
-		if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=/orders`, 303);
-		const o = await db().prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ?").bind(Number(mm[1]), buyer!.id).first<Order>();
-		const st = o ? await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>() : null;
-		if (!o || !st) return html(notFoundPage("order"), 404);
-		const items = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id > 0).map((i) => ({ product_id: i.product_id, qty: i.qty }));
-		const note = (JSON.parse(o.items) as OrderItem[]).filter((i) => i.product_id === 0).map((i) => i.name.replace(/^ملاحظة: /, "")).join(" ");
-		const r = await placeOrder(
-			{ token: buyer!.token, slug: st.slug!, items, note: note || undefined, name: buyer!.name ?? "", phone: buyer!.phone ?? "", emirate: buyer!.emirate ?? "", address: buyer!.address ?? "", consent_updates: Boolean(buyer!.consent_updates) },
-			base,
-		);
-		await logEvent("reorder", { from_order: o.id, order_id: r.orderId }, st.id, buyer!.id);
-		return Response.redirect(`${base}/o/${r.orderId}`, 303);
-	}
-
-	mm = m(/^\/o\/(\d+)$/);
+	mm = m(/^\/o\/([A-Z0-9]{4}-[A-Z0-9]{4})$/i);
 	if (mm) {
-		// The owner (signed in), or anyone holding the order's private link (?t=, from older messages).
-		const tok = url.searchParams.get("t");
+		// Only the buyer who placed it can open an order; its code alone is not enough.
 		const o = await db()
-			.prepare("SELECT o.* FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.id = ? AND (b.id = ? OR b.token = ?)")
-			.bind(Number(mm[1]), buyer?.id ?? -1, tok ?? "-")
+			.prepare("SELECT o.* FROM orders o WHERE o.ref = ? AND o.buyer_id = ?")
+			.bind(mm[1].toUpperCase(), buyer?.id ?? -1)
 			.first<Order>();
 		if (!o) return signedIn(buyer) ? html(notFoundPage("order"), 404) : Response.redirect(`${base}/signin?next=${encodeURIComponent(path)}`, 303);
 		const st = (await db().prepare("SELECT * FROM sellers WHERE id = ?").bind(o.seller_id).first<Seller>())!;

@@ -170,7 +170,7 @@ function describeState(s: Seller, products: Product[], orders: (Order & { emirat
 		? orders
 				.map((o) => {
 					const items = (JSON.parse(o.items) as OrderItem[]).map((i) => `${i.qty} × ${i.name}`).join(", ");
-					return `Order #${o.id}: ${items} · ${o.subtotal_aed} AED · to ${o.emirate}`;
+					return `Order #${o.id} (code ${o.ref ?? o.id}; say the code, not the number, to the seller): ${items} · ${o.subtotal_aed} AED · to ${o.emirate}`;
 				})
 				.join("\n")
 		: "(none)";
@@ -267,7 +267,7 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 			? ((await confirmOrder(seller.id, o.id, baseUrl)) ?? "تم.")
 			: (await db().prepare("UPDATE orders SET status = 'declined', updated_at = datetime('now') WHERE id = ?").bind(o.id).run(),
 				await logEvent("order_declined", { order_id: o.id }, seller.id, o.buyer_id),
-				`تمام، اعتذرنا للزبون عن الطلب #${o.id}.`);
+				`تمام، اعتذرنا للزبون عن الطلب ${o.ref ?? o.id}.`);
 		lastAgentOutput.value = { shortcut: yes.test(text) ? "confirm" : "decline", order_id: o.id };
 		await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(seller.id, reply).run();
 		return [reply];
@@ -408,7 +408,7 @@ export async function confirmOrder(sellerId: number, orderId: number, baseUrl: s
 	const seller = await sellerById(sellerId);
 	const mine = run.find((x) => x.town === seller?.town);
 	const together = mine && mine.orders > 1 ? ` (${mine.orders} طلبات من ${seller?.town} في نفس الرحلة)` : "";
-	return `✅ الطلب #${orderId} مؤكد. الاستلام يوم ${pickup}${together}. جهّز الطرد وسيمر المندوب.`;
+	return `✅ الطلب ${order.ref ?? orderId} مؤكد. الاستلام يوم ${pickup}${together}. جهّز الطرد وسيمر المندوب.`;
 }
 
 export async function maybeGoLive(sellerId: number, baseUrl: string): Promise<string | null> {
@@ -449,13 +449,13 @@ export async function handleOrderButton(who: SellerWho, payload: string, baseUrl
 	if (!m) return [];
 	const seller = await sellerFor(who);
 	const orderId = Number(m[2]);
+	const order = await db().prepare("SELECT * FROM orders WHERE id = ? AND seller_id = ?").bind(orderId, seller.id).first<Order>();
 	await db()
 		.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'in', 'button', ?)")
-		.bind(seller.id, payload)
+		.bind(seller.id, `${m[1]}:${order?.ref ?? orderId}`)
 		.run();
-	const order = await db().prepare("SELECT * FROM orders WHERE id = ? AND seller_id = ?").bind(orderId, seller.id).first<Order>();
 	if (!order) return ["ما لقيت هذا الطلب عندك. إذا في مشكلة، رد هنا ومضيف زاد يتواصل معك."];
-	if (order.status !== "pending") return [`الطلب #${orderId} تم التعامل معه من قبل (${order.status}).`];
+	if (order.status !== "pending") return [`الطلب ${order.ref ?? orderId} تم التعامل معه من قبل (${order.status}).`];
 	if (m[1] === "confirm") {
 		const msg = await confirmOrder(seller.id, orderId, baseUrl);
 		return [msg ?? "تم.", ...(seller.status === "live" ? [] : ["تقدر ترسل لنا أي وقت صورة أسعارك أو رسالة صوتية، ونحدّث محلك."])];

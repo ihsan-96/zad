@@ -4,7 +4,7 @@
  * Works at the festival (find a stall now) and after it (order again from home).
  */
 import type { Account } from "./account.ts";
-import type { Order, OrderItem, Product, Seller } from "./db.ts";
+import { orderCode, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { deliveryFeeAed } from "./delivery.ts";
 import { clientStrings, t } from "./i18n.ts";
 import { EMIRATES, names, priceLine, productName, statusBadge, statusLong, track, txt } from "./pages.ts";
@@ -75,7 +75,13 @@ body[data-app]{background:var(--bg)}
 .ib:hover{background:var(--subtle);text-decoration:none}
 .ib.on{color:var(--danger)}
 .app-main{width:100%;max-width:720px;margin:0 auto;padding:12px 16px 28px;min-height:calc(100dvh - 56px)}
-body[data-app] .tabbar{display:grid;left:0;right:0;margin:0 auto;max-width:720px;border-left:1px solid var(--border);border-right:1px solid var(--border)}
+body[data-app] .tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:35;margin:0 auto;max-width:720px;background:rgba(255,255,255,.97);backdrop-filter:blur(8px);border-top:1px solid var(--border);border-left:1px solid var(--border);border-right:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+body[data-app] .tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding:6px 2px;color:var(--text-3);font-size:11.5px;font-weight:500;line-height:1.2;text-align:center;text-decoration:none}
+body[data-app] .tabbar a:hover{color:var(--text)}
+body[data-app] .tabbar a[aria-current=page]{color:var(--brand)}
+body[data-app] .tabbar a[aria-current=page]::before{content:"";position:absolute;top:0;left:28%;right:28%;height:2px;border-radius:2px;background:var(--brand)}
+body[data-app] .tabbar .i{width:22px;height:22px}
+body[data-app] .tabbar .dot{position:absolute;top:4px;inset-inline-start:calc(50% + 5px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;font-weight:600;display:grid;place-items:center}
 @media (max-width:720px){body[data-app] .tabbar{border-left:0;border-right:0}}
 body[data-app].has-tabs{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 body[data-action]{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
@@ -234,6 +240,7 @@ ${list}
 <div style="text-align:start;margin-top:10px">${o.spotForm}</div></details>
 ${SAVE_JS}
 <script>
+const HINTS=tr('v.hints').split('|');let hi=0;const qq=document.getElementById('q');setInterval(()=>{if(document.activeElement===qq||qq.value)return;hi=(hi+1)%HINTS.length;qq.placeholder=HINTS[hi]},2800);
 const rows=[...document.querySelectorAll('#list .row')],q=document.getElementById('q'),ans=document.getElementById('answer'),cnt=document.getElementById('count'),none=document.getElementById('none');
 let cat=null,only=null;
 function apply(){const s=q.value.trim().toLowerCase();let n=0;rows.forEach(r=>{const tx=r.dataset.text;const ok=(only?only.includes(r.dataset.slug):(!s||tx.includes(s)))&&(!cat||new RegExp(cat,'i').test(tx));r.classList.toggle('hidden',!ok);if(ok)n++});cnt.textContent=n;if(none)none.classList.toggle('hidden',n>0)}
@@ -244,7 +251,7 @@ const r=await fetch('/api/ask',{method:'POST',headers:{'content-type':'applicati
 ans.classList.remove('hidden');ans.classList.toggle('err',!r.answer);ans.textContent=r.answer||tr('home.searchDown');only=r.slugs&&r.slugs.length?r.slugs:null;apply();document.getElementById('intro').classList.add('hidden')};
 document.querySelectorAll('a[href="#addStall"]').forEach(a=>a.onclick=()=>{document.getElementById('addStall').open=true});
 </script>`,
-		{ tab: "find", buyer: o.buyer, strings: ["home.searchDown", "spot.reading", "spot.failed", "spot.btn", "spot.added", "spot.theStall", "spot.drop"], description: t("shell.desc") },
+		{ tab: "find", buyer: o.buyer, strings: ["v.hints", "home.searchDown", "spot.reading", "spot.failed", "spot.btn", "spot.added", "spot.theStall", "spot.drop"], description: t("shell.desc") },
 	);
 }
 
@@ -372,6 +379,7 @@ export function signinScreen(o: { buyer: Account | null; next: string }) {
 <p class="small muted" id="who" style="margin-top:14px"></p>
 <div class="f hidden" id="nameF"><label class="label" for="name">${esc(t("co.name"))}</label><input class="input" id="name" name="name" autocomplete="name" dir="auto"></div>
 <div class="f"><label class="label" for="pin" id="pinL"></label><input class="input pin" id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{4}" maxlength="4" dir="ltr"></div>
+<div class="f hidden" id="pin2F"><label class="label" for="pin2">${esc(t("v.confirmPin"))}</label><input class="input pin" id="pin2" name="pin2" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4}" maxlength="4" dir="ltr"></div>
 <p class="small muted" id="pinHint" style="margin-top:8px"></p>
 <button type="button" class="btn btn-ghost btn-sm" id="change" style="margin-top:8px">${esc(t("v.otherNumber"))}</button>
 </div>
@@ -385,15 +393,17 @@ async function go(){err.classList.add('hidden');
 if(step==='phone'){const ph=f.phone.value.trim();if(!ph){f.phone.focus();return}busy(btn,true);
 const r=await fetch('/api/auth/check',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:ph})}).then(r=>r.json()).catch(()=>({}));busy(btn,false);
 if(!r.ok){showErr(tr('v.errPhone'));return}exists=r.exists;step='pin';document.getElementById('stPin').classList.remove('hidden');f.phone.readOnly=true;
-document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');
+document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('pin2F').classList.toggle('hidden',exists);f.pin.autocomplete=exists?'current-password':'new-password';document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');
 document.getElementById('pinL').textContent=tr(exists?'v.enterPin':'v.createPin');document.getElementById('pinHint').textContent=tr(exists?'v.pinForgot':'v.pinRemember');
 btn.querySelector('.t').textContent=tr(exists?'v.signin':'v.createAcc');(exists?f.pin:f.name).focus();return}
 const pin=f.pin.value.trim();if(!/^\\d{4}$/.test(pin)){showErr(tr('v.errPin'));f.pin.focus();return}if(!exists&&!f.name.value.trim()){f.name.focus();return}
+if(!exists&&f.pin2.value!==pin){if(f.pin2.value.length===4){showErr(tr('v.pinMismatch'));f.pin2.value=''}f.pin2.focus();return}
 busy(btn,true);const r=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:f.phone.value,pin,name:f.name.value})}).then(r=>r.json()).catch(()=>({error:'v.errGeneric'}));
 if(r.ok){location.href=NEXT;return}busy(btn,false);showErr(tr(r.error||'v.errGeneric'))}
 btn.onclick=go;f.onsubmit=e=>{e.preventDefault();go()};f.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}});
-f.pin.addEventListener('input',()=>{f.pin.value=f.pin.value.replace(/\\D/g,'').slice(0,4);if(f.pin.value.length===4&&(exists||f.name.value.trim()))go()});
-document.getElementById('change').onclick=()=>{step='phone';f.phone.readOnly=false;document.getElementById('stPin').classList.add('hidden');f.pin.value='';btn.querySelector('.t').textContent=tr('v.continue');f.phone.focus()};
+f.pin.addEventListener('input',()=>{f.pin.value=f.pin.value.replace(/\\D/g,'').slice(0,4);if(f.pin.value.length===4){if(exists)go();else f.pin2.focus()}});
+f.pin2.addEventListener('input',()=>{f.pin2.value=f.pin2.value.replace(/\\D/g,'').slice(0,4);if(f.pin2.value.length===4&&f.name.value.trim())go()});
+document.getElementById('change').onclick=()=>{step='phone';f.phone.readOnly=false;document.getElementById('stPin').classList.add('hidden');f.pin.value='';f.pin2.value='';btn.querySelector('.t').textContent=tr('v.continue');f.phone.focus()};
 </script>`,
 		{
 			tab: "account",
@@ -401,7 +411,7 @@ document.getElementById('change').onclick=()=>{step='phone';f.phone.readOnly=fal
 			back: "/",
 			title: esc(t("v.signinTitle")),
 			bottom: `<button type="button" class="btn btn-primary" id="next"><span class="spin"></span><span class="t">${esc(t("v.continue"))}</span></button>`,
-			strings: ["v.errPhone", "v.errPin", "v.errGeneric", "v.welcomeBack", "v.newHere", "v.enterPin", "v.createPin", "v.pinForgot", "v.pinRemember", "v.signin", "v.createAcc", "v.continue", "v.wrong", "v.locked", "v.errName"],
+			strings: ["v.pinMismatch", "v.errPhone", "v.errPin", "v.errGeneric", "v.welcomeBack", "v.newHere", "v.enterPin", "v.createPin", "v.pinForgot", "v.pinRemember", "v.signin", "v.createAcc", "v.continue", "v.wrong", "v.locked", "v.errName"],
 		},
 	);
 }
@@ -435,8 +445,8 @@ ${
 				.map((x) => {
 					const items = (JSON.parse(x.items) as OrderItem[]).filter((i) => i.product_id > 0);
 					const label = (i: OrderItem) => o.itemNames.get(i.product_id) ?? i.name;
-					return `<a class="ocard" href="/o/${x.id}"><div class="top"><span class="nm">${txt(names(x.name, x.name_ar)[0])}</span>${statusBadge(x.status)}</div>
-<div class="sub">#${x.id} · ${when(x.created_at, false)} · ${aed(x.subtotal_aed)}</div>
+					return `<a class="ocard" href="/o/${esc(orderCode(x))}"><div class="top"><span class="nm">${txt(names(x.name, x.name_ar)[0])}</span>${statusBadge(x.status)}</div>
+<div class="sub">${esc(orderCode(x))} · ${when(x.created_at, false)} · ${aed(x.subtotal_aed)}</div>
 <div class="sub" dir="auto">${esc(items.map((i) => `${i.qty} × ${label(i)}`).join(", "))}</div></a>`;
 				})
 				.join("")}</div>`
@@ -453,9 +463,9 @@ export function orderScreen(o: { buyer: Account | null; order: Order; s: Seller;
 	const ended = x.status === "declined" || x.status === "expired";
 	const note = items.find((i) => i.product_id === 0);
 	return screen(
-		`${t("order.title", { id: x.id })} · Zad`,
+		`${t("order.title", { id: orderCode(x) })} · Zad`,
 		`<section class="card" style="margin-top:4px">
-<div class="cluster" style="justify-content:space-between"><h1 style="font-size:20px">${esc(t("order.title", { id: x.id }))}</h1>${statusBadge(x.status)}</div>
+<div class="cluster" style="justify-content:space-between"><h1 style="font-size:20px">${esc(t("order.title", { id: orderCode(x) }))}</h1>${statusBadge(x.status)}</div>
 <p class="muted small" style="margin-top:4px">${t("order.from", { stall: `<a href="/s/${esc(s.slug)}">${txt(names(s.name, s.name_ar)[0])}</a>` })} · ${when(x.created_at)}</p>
 <div style="font-weight:600;margin-top:14px">${esc(statusLong(x.status))}</div>
 ${ended ? `<div style="margin-top:10px">${alert(esc(x.status === "expired" ? t("order.endedExpired") : t("order.endedDeclined")), "neutral")}</div>` : track(x.status)}
@@ -474,9 +484,10 @@ ${note ? `<p class="small muted" dir="auto" style="margin-top:8px">${esc(note.na
 ${x.status === "pending" ? `<p class="small muted" style="margin-top:10px">${esc(t("order.pendingPrice"))}</p>` : ""}
 </section>
 <div style="display:grid;gap:10px;margin-top:14px">
-<form method="post" action="/api/again/${x.id}"><button class="btn btn-secondary btn-block" style="--h:48px">${icon("repeat", 16)}${esc(t("me.again"))}</button></form>
+<button type="button" class="btn btn-secondary btn-block" style="--h:48px" id="again">${icon("repeat", 16)}${esc(t("me.again"))}</button>
+<script>document.getElementById('again').onclick=()=>{sessionStorage.setItem('zadCart:'+${JSON.stringify(s.slug)},${JSON.stringify(JSON.stringify(Object.fromEntries(items.filter((i) => i.product_id > 0).map((i) => [i.product_id, i.qty]))))});location.href='/s/'+${JSON.stringify(s.slug)}+'/checkout'}</script>
 <a class="btn btn-ghost btn-block" href="/feedback?as=visitor">${esc(t("fb.orderAsk"))}</a></div>`,
-		{ tab: "orders", buyer: o.buyer, back: signedIn(o.buyer) ? "/orders" : "/", title: esc(t("order.title", { id: x.id })) },
+		{ tab: "orders", buyer: o.buyer, back: signedIn(o.buyer) ? "/orders" : "/", title: esc(t("order.title", { id: orderCode(x) })) },
 	);
 }
 

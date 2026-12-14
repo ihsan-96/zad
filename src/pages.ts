@@ -578,7 +578,7 @@ function hostQueue(key: string, pending: any[]) {
 		const act = (what: string) => `/seller/console/${what}/${o.id}?key=${esc(key)}`;
 		return `<article class="task ${urgent ? "urgent" : "waiting"}">
 <div class="task-head">
-<div><div class="task-title">#${o.id} · ${txt(names(o.stall, o.stall_ar)[0])}</div>
+<div><div class="task-title">${esc(o.ref ?? "#" + o.id)} · ${txt(names(o.stall, o.stall_ar)[0])}</div>
 <div class="meta" style="margin-top:4px">${o.town ? `<span>${icon("home", 13)}<bdi>${esc(o.town)}</bdi></span>` : ""}${o.zone ? `<span>${icon("pin", 13)}<bdi>${esc(o.zone)}</bdi></span>` : ""}<span>${icon("clock", 13)}${esc(t("con.left", { n: left }))}</span><span>${icon("phone", 13)}${esc(t("con.tries", { n: o.host_attempts ?? 0 }))}</span></div></div>
 <div class="cluster">${reached}${o.claimed ? "" : badge(esc(t("con.visitorStall")), "neutral", "users")}</div>
 </div>

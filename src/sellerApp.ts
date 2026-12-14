@@ -3,7 +3,7 @@
  * Four tabs (bottom bar on phones): Shop (what to do next), Add (photo, voice or typing), Orders, QR.
  * Reached through a secret link /seller/shop/<web_key>, which this phone also remembers in a cookie.
  */
-import type { Order, OrderItem, Product, Seller } from "./db.ts";
+import { orderCode, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { arabicDay, nextPickupDate } from "./delivery.ts";
 import { clientStrings, lang, t } from "./i18n.ts";
 import { displayName, statusBadge } from "./pages.ts";
@@ -263,7 +263,7 @@ const tick=()=>{const s=Math.floor((Date.now()-t0)/1000);micS.textContent=tr('sh
 
 const bubbleText = (m: ChatMessage) => {
 	if (m.kind === "button") {
-		const x = String(m.body ?? "").match(/^(confirm|decline):(\d+)$/);
+		const x = String(m.body ?? "").match(/^(confirm|decline):([\w-]+)$/);
 		if (x) return t(x[1] === "confirm" ? "chat.didConfirm" : "chat.didDecline", { id: x[2] });
 	}
 	if (m.kind === "audio") return `${t("chat.voice")}${m.body ? `: ${m.body}` : ""}`;
@@ -281,7 +281,7 @@ export function shopOrdersPage(b: Base & { waiting: (Order & { emirate: string }
 			.map((i) => `<div><span dir="auto">${i.qty} × ${esc(i.name)}</span><span>${i.price_aed ? aed(i.price_aed * i.qty) : "—"}</span></div>`)
 			.join("");
 	const card = (o: Order & { emirate: string }) => `<article class="panel" style="margin-bottom:14px;border-color:var(--warning-border)">
-<div class="panel-head"><div><h2>${esc(t("chat.orderTitle", { id: o.id }))}</h2><p>${icon("pin", 13)} <bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at)}</p></div>${badge(esc(t("shop.new")), "warning")}</div>
+<div class="panel-head"><div><h2>${esc(t("chat.orderTitle", { id: orderCode(o) }))}</h2><p>${icon("pin", 13)} <bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at)}</p></div>${badge(esc(t("shop.new")), "warning")}</div>
 <div class="panel-body"><div class="lines">${items(o)}
 <div style="border-top:1px solid var(--border);margin-top:6px;padding-top:8px;font-weight:600"><span>${esc(t("chat.total"))}</span><span>${aed(o.subtotal_aed)}</span></div></div>
 <p class="small muted" style="margin-top:12px">${icon("truck", 14)} ${esc(t("chat.pickup", { day: pickup() }))}</p></div>
@@ -301,7 +301,7 @@ ${
 ${b.past
 	.map(
 		(o) =>
-			`<div class="prod"><div style="min-width:0;flex:1"><div class="nm">#${o.id} · ${aed(o.subtotal_aed)}</div><div class="pr"><bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at, false)}</div></div><div class="acts">${statusBadge(o.status)}</div></div>`,
+			`<div class="prod"><div style="min-width:0;flex:1"><div class="nm">${esc(orderCode(o))} · ${aed(o.subtotal_aed)}</div><div class="pr"><bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at, false)}</div></div><div class="acts">${statusBadge(o.status)}</div></div>`,
 	)
 	.join("")}</section>`
 		: ""

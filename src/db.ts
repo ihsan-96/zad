@@ -110,6 +110,10 @@ const UPGRADES = [
 	"ALTER TABLE buyers ADD COLUMN pin_fails INTEGER DEFAULT 0",
 	"ALTER TABLE buyers ADD COLUMN locked_until TEXT",
 	"CREATE INDEX IF NOT EXISTS buyers_phone ON buyers(phone)",
+	// Public order code (e.g. K7Q4-M2XP): shown to people and used in links, so order numbers can't be guessed or counted.
+	"ALTER TABLE orders ADD COLUMN ref TEXT",
+	"UPDATE orders SET ref = substr(upper(hex(randomblob(2))),1,4) || '-' || substr(upper(hex(randomblob(2))),1,4) WHERE ref IS NULL",
+	"CREATE UNIQUE INDEX IF NOT EXISTS orders_ref ON orders(ref)",
 	`CREATE TABLE IF NOT EXISTS saved (
 		buyer_id INTEGER NOT NULL,
 		seller_id INTEGER NOT NULL,
@@ -202,6 +206,7 @@ export interface Order {
 	host_note: string | null;
 	price_confirmed: number;
 	notified_via: string | null;
+	ref: string | null;
 }
 
 export interface Buyer {
@@ -289,3 +294,15 @@ export function cleanText(raw: unknown, max = 60): string {
 		.trim()
 		.slice(0, max);
 }
+
+/** A random order code like K7Q4-M2XP, without look-alike characters (0/O, 1/I/L). About 10^12 possibilities. */
+export function orderRef(): string {
+	const abc = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+	const a = new Uint8Array(8);
+	crypto.getRandomValues(a);
+	const c = Array.from(a, (b) => abc[b % abc.length]).join("");
+	return `${c.slice(0, 4)}-${c.slice(4)}`;
+}
+
+/** How an order is named to people: its code, never the internal number. */
+export const orderCode = (o: { ref?: string | null; id: number }) => o.ref ?? String(o.id);
