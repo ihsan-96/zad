@@ -601,7 +601,7 @@ function navFor(o: ShellOpts) {
 }
 
 /** Seller pages and the console have two languages: one short button that switches to the other. */
-function langToggle() {
+export function langToggle() {
 	const other = lang() === "ar" ? "en" : "ar";
 	return `<a class="lang-toggle" href="${esc(hrefIn(other))}" hreflang="${other}" lang="${other}" aria-label="${other === "en" ? "English" : "العربية"}">${other === "en" ? "EN" : "ع"}</a>`;
 }

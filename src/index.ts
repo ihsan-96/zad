@@ -14,9 +14,10 @@ import {
 	maybeGoLive,
 	signUpSeller,
 } from "./seller.ts";
-import { shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
-import { codePage, joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, loginPage, SELLS, TOWNS } from "./join.ts";
-import { checkLoginCode, readFreeText, sendLoginCode, signInHelp } from "./signin.ts";
+import { shopAccountPage, shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
+import { currentSeller, endSellerSession, sellerSignIn, setSellerPin, startSellerSession, useLinkKey } from "./sellerAuth.ts";
+import { joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, sellerLoginPage, SELLS, TOWNS } from "./join.ts";
+import { readFreeText, signInHelp } from "./signin.ts";
 import { fillAllNames, fillNames } from "./names.ts";
 import { accountExists, anonymousBuyer, currentBuyer, endSession, savedIds, signedIn, signInOrUp, startSession, toggleSaved, withAnon, type Account } from "./account.ts";
 import { itemNameMap, accountScreen, checkoutScreen, findScreen, orderScreen, ordersScreen, savedScreen, signinScreen, spotForm, stallScreen } from "./visitorUi.ts";
@@ -293,12 +294,12 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return Response.redirect(`${base}/feedback?done=1`, 303);
 	}
 
-	// ---- Seller sign-up: the one link we send to sellers ----
-	const sellerCookie = /(?:^|;\s*)zad_seller=([0-9a-f]+)/.exec(req.headers.get("cookie") ?? "")?.[1] ?? null;
+	// ---- Sellers: sign-up (/join), sign-in (phone + PIN), and the shop, all behind a seller session ----
+	const seller = await currentSeller(req);
+	if (path === "/seller" || path === "/seller/") return Response.redirect(`${base}${seller ? "/seller/shop" : "/join"}`, 303);
 	if (path === "/join" || path === "/join/") {
-		const mine = sellerCookie ? await sellerByWebKey(sellerCookie) : null;
 		ctx.waitUntil(logEvent("join_view", { lang: lang() }));
-		return html(joinPage(mine ? sellerCookie : null));
+		return html(joinPage(Boolean(seller)));
 	}
 	if (path === "/join/shop" && req.method === "GET") return html(joinShopPage());
 	if (path === "/join/shop" && req.method === "POST") {
@@ -312,19 +313,22 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			sells: fd.getAll("sells").map(String).filter((x) => (SELLS as readonly string[]).includes(x)),
 			sellsOther: cleanText(fd.get("sells_other")),
 		};
+		const pin = String(fd.get("pin") ?? ""), pin2 = String(fd.get("pin2") ?? "");
 		const phone = normalisePhone(v.phone);
-		if (!v.name) return html(joinShopPage(v, esc(t("join.errName"))), 400);
-		if (!phone || !/^9715\d{8}$/.test(phone)) return html(joinShopPage(v, esc(t("join.errPhone"))), 400);
+		if (!v.name) return html(joinShopPage(v, esc(t("join.errName")), 1), 400);
+		if (!phone || !/^9715\d{8}$/.test(phone)) return html(joinShopPage(v, esc(t("join.errPhone")), 2), 400);
+		if (!/^\d{4}$/.test(pin)) return html(joinShopPage(v, esc(t("v.errPin")), 2), 400);
+		if (pin !== pin2) return html(joinShopPage(v, esc(t("v.pinMismatch")), 2), 400);
 		const town = (TOWNS as readonly string[]).includes(v.town) && v.town !== "other" ? v.town : null;
 		const r = await signUpSeller({ name: v.name, phone, town, sells: v.sells });
-		if (r.taken) return html(joinShopPage(v, `${esc(t("join.errTaken"))} <a href="/seller/login">${esc(t("join.signInNow"))}</a>`), 409);
-		// Read what the seller typed for "elsewhere" / "something else" after the response, so sign-up stays instant.
+		if (r.taken) return html(joinShopPage(v, `${esc(t("join.errTaken"))} <a href="/seller/login">${esc(t("join.signInNow"))}</a>`, 2), 409);
 		const id = (await db().prepare("SELECT id FROM sellers WHERE web_key = ?").bind(r.key!).first<{ id: number }>())!.id;
+		await setSellerPin(id, pin);
+		// Read what the seller typed for "elsewhere" / "something else" after the response, so sign-up stays instant.
 		ctx.waitUntil(fillNames(id));
 		if (v.town === "other" && v.townOther) ctx.waitUntil(readFreeText(id, "town", v.townOther));
 		if (v.sells.includes("other") && v.sellsOther) ctx.waitUntil(readFreeText(id, "sells", v.sellsOther));
-		const res = Response.redirect(`${base}/seller/shop/${r.key}?new=1`, 303);
-		return withSellerCookie(res, r.key!);
+		return startSellerSession(Response.redirect(`${base}/seller/shop?new=1`, 303), id);
 	}
 	if (path === "/join/later" && req.method === "GET") return html(joinLaterPage(url.searchParams.has("done")));
 	if (path === "/join/later" && req.method === "POST") {
@@ -334,59 +338,51 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return Response.redirect(`${base}/join/later?done=1`, 303);
 	}
 
-	// ---- The seller's shop (web twin of WhatsApp), behind a secret link this phone remembers ----
-	if (path === "/seller/chat" || path === "/seller/shop" || path === "/seller/shop/") {
-		const mine = sellerCookie ? await sellerByWebKey(sellerCookie) : null;
-		return Response.redirect(mine ? `${base}/seller/shop/${sellerCookie}` : `${base}/seller/login`, 303);
-	}
-
-	// ---- Sign in again with the phone number: a code on WhatsApp, or a host calls ----
 	if (path === "/seller/login" && req.method === "GET") {
-		const mine = sellerCookie ? await sellerByWebKey(sellerCookie) : null;
-		if (mine) return Response.redirect(`${base}/seller/shop/${sellerCookie}`, 303);
-		return html(loginPage());
+		if (seller) return Response.redirect(`${base}/seller/shop`, 303);
+		return html(sellerLoginPage());
 	}
 	if (path === "/seller/login" && req.method === "POST") {
 		const fd = await req.formData();
-		const raw = String(fd.get("phone") ?? "");
-		const phone = normalisePhone(raw);
-		if (!phone || !/^9715\d{8}$/.test(phone)) return html(loginPage(raw.slice(0, 20), esc(t("join.errPhone"))), 400);
-		const r = await sendLoginCode(phone, lang());
-		if (r === "no_shop") return html(loginPage(raw.slice(0, 20), `${esc(t("login.noShop"))} <a href="/join">${esc(t("login.create"))}</a>`), 404);
-		if (r === "too_many") return html(codePage(phone, esc(t("login.tooMany"))), 429);
-		if (r === "not_delivered") return html(loginHelpPage(phone));
-		return html(codePage(phone));
-	}
-	if (path === "/seller/login/code" && req.method === "POST") {
-		const fd = await req.formData();
-		const phone = normalisePhone(String(fd.get("phone") ?? ""));
-		if (!phone) return Response.redirect(`${base}/seller/login`, 303);
-		const link = await checkLoginCode(phone, String(fd.get("code") ?? ""), base);
-		if (!link) return html(codePage(phone, esc(t("login.wrong"))), 400);
-		return withSellerCookie(Response.redirect(link, 303), link.split("/").pop()!);
+		const raw = String(fd.get("phone") ?? "").slice(0, 20);
+		const r = await sellerSignIn(raw, String(fd.get("pin") ?? ""));
+		if (r.ok) return startSellerSession(Response.redirect(`${base}/seller/shop`, 303), r.seller.id);
+		const msg = {
+			phone: esc(t("join.errPhone")),
+			pin: esc(t("v.errPin")),
+			wrong: esc(t("v.wrong")),
+			locked: esc(t("v.locked")),
+			nopin: esc(t("login.noPin")),
+			noshop: `${esc(t("login.noShop"))} <a href="/join">${esc(t("login.create"))}</a>`,
+		}[r.error];
+		return html(sellerLoginPage(raw, msg), 400);
 	}
 	if (path === "/seller/login/help" && req.method === "POST") {
 		const phone = normalisePhone(String((await req.formData()).get("phone") ?? ""));
-		if (!phone) return Response.redirect(`${base}/seller/login`, 303);
+		if (!phone) return html(sellerLoginPage("", esc(t("join.errPhone"))), 400);
 		await signInHelp(phone);
 		return html(loginHelpPage(phone));
 	}
-	mm = m(/^\/seller\/chat\/([0-9a-f]+)$/);
-	if (mm) return Response.redirect(`${base}/seller/shop/${mm[1]}`, 301);
-	mm = m(/^\/seller\/shop\/([0-9a-f]+)(?:\/(add|orders|qr|send|product|order\/(confirm|decline)\/(\d+)|product\/(\d+)\/(sold|live|remove|price)))?$/);
+
+	// A private link (from WhatsApp "link" or a host): signs in once, then the link is replaced.
+	mm = m(/^\/seller\/(?:shop|chat)\/([0-9a-f]{24,64})(\/.*)?$/);
 	if (mm) {
-		const key = mm[1];
-		const s = await sellerByWebKey(key);
-		if (!s) return html(notFoundPage(), 404);
-		const sub = mm[2] ?? "";
-		const home = `${base}/seller/shop/${key}`;
-		const back = (to = "") => Response.redirect(`${home}${to}`, 303);
+		const s2 = await useLinkKey(mm[1]);
+		if (!s2) return html(sellerLoginPage("", esc(t("login.linkUsed"))), 410);
+		return startSellerSession(Response.redirect(`${base}/seller/shop${mm[2] && /^\/(add|orders|qr|account)$/.test(mm[2]) ? mm[2] : ""}`, 303), s2.id);
+	}
+
+	mm = m(/^\/seller\/shop(?:\/(add|orders|qr|account|send|product|pin|signout|order\/(confirm|decline)\/(\d+)|product\/(\d+)\/(sold|live|remove|price)))?\/?$/);
+	if (mm) {
+		if (!seller) return Response.redirect(`${base}/seller/login`, 303);
+		const s = seller;
+		const sub = mm[1] ?? "";
+		const back = (to = "") => Response.redirect(`${base}/seller/shop${to}`, 303);
 		const pendingN = async () =>
 			(await db().prepare("SELECT COUNT(*) AS n FROM orders WHERE seller_id = ? AND status = 'pending'").bind(s.id).first<{ n: number }>())?.n ?? 0;
 
 		if (req.method === "GET") {
-			const b = { seller: s, key, base, pending: await pendingN() };
-			let page: string;
+			const b = { seller: s, base, pending: await pendingN() };
 			if (sub === "add") {
 				const messages = (
 					await db()
@@ -394,16 +390,18 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 						.bind(s.id)
 						.all<ChatMessage>()
 				).results;
-				page = shopAddPage({ ...b, products: await productsFor(s.id, true), messages, added: url.searchParams.get("added") });
-			} else if (sub === "orders") {
+				return html(shopAddPage({ ...b, products: await productsFor(s.id, true), messages, added: url.searchParams.get("added") }));
+			}
+			if (sub === "orders") {
 				const all = (
 					await db()
-						.prepare("SELECT o.*, b.emirate AS emirate FROM orders o JOIN buyers b ON b.id = o.buyer_id WHERE o.seller_id = ? ORDER BY o.id DESC LIMIT 40")
+						.prepare("SELECT o.*, b.emirate AS emirate FROM orders o LEFT JOIN buyers b ON b.id = o.buyer_id WHERE o.seller_id = ? ORDER BY o.id DESC LIMIT 40")
 						.bind(s.id)
 						.all<Order & { emirate: string }>()
 				).results;
-				page = shopOrdersPage({ ...b, waiting: all.filter((o) => o.status === "pending").reverse(), past: all.filter((o) => o.status !== "pending") });
-			} else if (sub === "qr") {
+				return html(shopOrdersPage({ ...b, waiting: all.filter((o) => o.status === "pending").reverse(), past: all.filter((o) => o.status !== "pending") }));
+			}
+			if (sub === "qr") {
 				let svg: string | null = null;
 				const shopLink = s.status === "live" && s.slug ? `${base}/s/${s.slug}` : null;
 				if (shopLink) {
@@ -413,20 +411,40 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 					svg = qr.createSvgTag({ scalable: true, margin: 2 });
 					ctx.waitUntil(logEvent("seller_qr_view", {}, s.id));
 				}
-				page = shopQrPage({ ...b, svg, shopLink });
-			} else if (!sub) {
+				return html(shopQrPage({ ...b, svg, shopLink }));
+			}
+			if (sub === "account") return html(shopAccountPage({ ...b, saved: url.searchParams.get("saved") }));
+			if (!sub) {
 				const counts = await db()
 					.prepare("SELECT SUM(status IN ('live','sold_out')) AS live, SUM(status = 'draft') AS draft FROM products WHERE seller_id = ?")
 					.bind(s.id)
 					.first<{ live: number | null; draft: number | null }>();
 				const qrSeen = Boolean(await db().prepare("SELECT 1 FROM events WHERE seller_id = ? AND kind = 'seller_qr_view' LIMIT 1").bind(s.id).first());
-				page = shopHomePage({ ...b, fresh: url.searchParams.has("new"), liveProducts: counts?.live ?? 0, draftProducts: counts?.draft ?? 0, qrSeen, orders: 0 });
-			} else return new Response("method not allowed", { status: 405 });
-			return withSellerCookie(html(page), key);
+				return html(shopHomePage({ ...b, fresh: url.searchParams.has("new"), liveProducts: counts?.live ?? 0, draftProducts: counts?.draft ?? 0, qrSeen }));
+			}
+			return new Response("method not allowed", { status: 405 });
 		}
 
 		if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-
+		if (sub === "signout") return endSellerSession(req, Response.redirect(`${base}/join`, 303));
+		if (sub === "pin") {
+			const fd = await req.formData();
+			const pin = String(fd.get("pin") ?? "");
+			if (pin !== String(fd.get("pin2") ?? "") || !(await setSellerPin(s.id, pin))) return back("/account");
+			return back("/account?saved=1");
+		}
+		if (sub === "account") {
+			const fd = await req.formData();
+			const name = cleanText(fd.get("name"), 60);
+			const isAr = /[؀-ۿ]/.test(name);
+			if (name)
+				await db()
+					.prepare("UPDATE sellers SET name = ?, name_ar = ?, town = ? WHERE id = ?")
+					.bind(isAr ? null : name, isAr ? name : null, cleanText(fd.get("town"), 60) || null, s.id)
+					.run();
+			ctx.waitUntil(fillNames(s.id));
+			return back("/account?saved=1");
+		}
 		if (sub === "send") {
 			const fd = await req.formData();
 			const file = fd.get("file") as unknown as File | null;
@@ -454,7 +472,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		}
 		if (sub === "product") {
 			const fd = await req.formData();
-			const name = String(fd.get("name") ?? "").trim().slice(0, 80);
+			const name = cleanText(fd.get("name"), 80);
 			const price = Number(fd.get("price"));
 			const unit = String(fd.get("unit") ?? "piece");
 			if (!name || !(price >= 0)) return back("/add");
@@ -468,14 +486,14 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			await maybeGoLive(s.id, base);
 			return back(`/add?added=${encodeURIComponent(name)}`);
 		}
-		if (mm[5]) {
-			const pid = Number(mm[5]);
+		if (mm[4]) {
+			const pid = Number(mm[4]);
 			const own = await db().prepare("SELECT id FROM products WHERE id = ? AND seller_id = ?").bind(pid, s.id).first();
 			if (own) {
-				if (mm[6] === "sold") await db().prepare("UPDATE products SET status = 'sold_out', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
-				if (mm[6] === "live") await db().prepare("UPDATE products SET status = 'live', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
-				if (mm[6] === "remove") await db().prepare("UPDATE products SET status = 'removed', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
-				if (mm[6] === "price") {
+				if (mm[5] === "sold") await db().prepare("UPDATE products SET status = 'sold_out', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
+				if (mm[5] === "live") await db().prepare("UPDATE products SET status = 'live', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
+				if (mm[5] === "remove") await db().prepare("UPDATE products SET status = 'removed', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
+				if (mm[5] === "price") {
 					const price = Number((await req.formData()).get("price"));
 					if (price >= 0)
 						await db()
@@ -484,24 +502,17 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 							.run();
 					await maybeGoLive(s.id, base);
 				}
-				await logEvent("catalogue_update", { via: "web_" + mm[6], product_id: pid }, s.id);
+				await logEvent("catalogue_update", { via: "web_" + mm[5], product_id: pid }, s.id);
 			}
 			return back("/add");
 		}
-		if (mm[3]) {
-			const replies = await handleOrderButton({ sellerId: s.id }, `${mm[3]}:${mm[4]}`, base);
+		if (mm[2]) {
+			const replies = await handleOrderButton({ sellerId: s.id }, `${mm[2]}:${mm[3]}`, base);
 			for (const r of replies)
 				await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(s.id, r).run();
 			return back("/orders");
 		}
 		return new Response("not found", { status: 404 });
-	}
-
-	// ---- Seller side: everything for sellers and Zad hosts lives under /seller ----
-	if (path === "/seller" || path === "/seller/") {
-		const slug = url.searchParams.get("stall");
-		const found = slug ? await sellerBySlug(slug) : null;
-		return html(sellerHomePage({ whatsapp: whatsappConfigured(), found, query: slug }));
 	}
 
 	// ---- Operator console (Zad host) ----

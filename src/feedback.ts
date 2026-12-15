@@ -4,10 +4,20 @@
  */
 import { db, logEvent } from "./db.ts";
 import { lang, t } from "./i18n.ts";
-import { alert, badge, empty, esc, icon, shell, when } from "./ui.ts";
+import { appFrame } from "./appFrame.ts";
+import { alert, badge, empty, esc, icon, when } from "./ui.ts";
+
+/** Feedback screens use the app frame: a back button and the page title in the app bar. */
+const fbFrame = (pageTitle: string, body: string, _o?: { description?: string }) =>
+	appFrame(pageTitle, body.replace('<main class="page page-narrow">', "<div>").replace(/<\/main>(?![\s\S]*<\/main>)/, "</div>"), {
+		area: "visitor",
+		back: "/",
+		title: esc(t("fb.link")),
+		description: _o?.description,
+	});
 
 const ROLES = ["visitor", "seller", "family", "other"] as const;
-const TRIED = ["search", "spot", "order", "seller_chat", "whatsapp", "console"] as const;
+const TRIED = ["search", "spot", "order", "seller_chat", "whatsapp"] as const;
 const WOULD = ["yes", "maybe", "no"] as const;
 
 const radio = (name: string, value: string, label: string, checked = false, required = false) =>
@@ -15,7 +25,7 @@ const radio = (name: string, value: string, label: string, checked = false, requ
 
 export function feedbackPage(as: string | null, done = false, error = "") {
 	if (done)
-		return shell(
+		return fbFrame(
 			`${t("fb.thanksTitle")} · Zad`,
 			`<main class="page page-narrow"><div class="panel"><div class="panel-body stack" style="--gap:12px;text-align:center;padding:40px 24px">
 <div style="color:var(--success)">${icon("checkCircle", 40)}</div>
@@ -24,7 +34,7 @@ export function feedbackPage(as: string | null, done = false, error = "") {
 </div></div></main>`,
 		);
 	const role = ROLES.includes(as as never) ? as : null;
-	return shell(
+	return fbFrame(
 		`${t("fb.title")} · Zad`,
 		`<main class="page page-narrow">
 <div class="page-head"><div><div class="eyebrow">Zad · Tatweer 2026</div><h1 style="margin-top:4px">${esc(t("fb.title"))}</h1><p class="muted">${esc(t("fb.lead"))}</p></div></div>

@@ -122,6 +122,16 @@ const UPGRADES = [
 		expires_at TEXT NOT NULL
 	)`,
 	"CREATE INDEX IF NOT EXISTS sessions_buyer ON sessions(buyer_id)",
+	// Seller accounts: PIN and sessions (same design as visitors).
+	"ALTER TABLE sellers ADD COLUMN pin_hash TEXT",
+	"ALTER TABLE sellers ADD COLUMN pin_fails INTEGER DEFAULT 0",
+	"ALTER TABLE sellers ADD COLUMN locked_until TEXT",
+	`CREATE TABLE IF NOT EXISTS seller_sessions (
+		id_hash TEXT PRIMARY KEY,
+		seller_id INTEGER NOT NULL,
+		created_at TEXT DEFAULT (datetime('now')),
+		expires_at TEXT NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS saved (
 		buyer_id INTEGER NOT NULL,
 		seller_id INTEGER NOT NULL,

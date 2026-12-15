@@ -1,3 +1,4 @@
+import { appFrame } from "./appFrame.ts";
 import type { Order, OrderItem, Product, Seller } from "./db.ts";
 import { arabicDay, deliveryFeeAed, nextPickupDate } from "./delivery.ts";
 import { arabicFirst, clientStrings, t, tl } from "./i18n.ts";
@@ -12,14 +13,10 @@ export function layout(title: string, body: string) {
 
 export function notFoundPage(what: "page" | "stall" | "order" = "page") {
 	const title = t(`nf.${what}`);
-	return shell(
+	return appFrame(
 		`${title} · Zad`,
-		`<main class="page page-narrow"><div class="panel">${empty(
-			"search",
-			esc(title),
-			esc(t("nf.body")),
-			`<a class="btn btn-primary" href="/">${icon("search")}${esc(t("nf.cta"))}</a>`,
-		)}</div></main>`,
+		`<div class="rows" style="margin-top:8px">${empty("search", esc(title), esc(t("nf.body")), `<a class="btn btn-primary" href="/">${icon("search")}${esc(t("nf.cta"))}</a>`)}</div>`,
+		{ area: "visitor", back: "/", title: esc(title) },
 	);
 }
 
