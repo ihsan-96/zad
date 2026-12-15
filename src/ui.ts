@@ -161,6 +161,7 @@ html[lang=ml]{--font:"IBM Plex Sans","Noto Sans Malayalam",ui-sans-serif,system-
 html[lang=ur]{--font:"Noto Nastaliq Urdu","IBM Plex Sans Arabic",ui-sans-serif,system-ui,sans-serif}
 html[lang=ur] body{line-height:2.05;font-size:16px}
 html[lang=ur] h1,html[lang=ur] h2,html[lang=ur] h3{line-height:1.9}
+html[lang=ur] .logo-txt{font-family:"IBM Plex Sans Arabic",ui-sans-serif,system-ui,sans-serif;line-height:1.35}html[lang=ur] .logo-txt small{line-height:1.5}
 html[lang=ur] .btn,html[lang=ur] .badge,html[lang=ur] .chip{line-height:1.6;height:auto;min-height:var(--h,22px);padding-block:4px}
 html[lang=ar] body{line-height:1.7}
 /* Letter-spacing and capitals are Latin conventions: they break joined scripts and mean nothing in Indic ones. */
@@ -608,7 +609,7 @@ export function langToggle() {
 
 /** Language menu: native names, current one marked, each link keeps the page and its query. */
 /** Short label on the language button: Latin codes, or the script's own letter where that reads better. */
-const SHORT: Record<string, string> = { en: "EN", ar: "ع", hi: "हि", ur: "اُ", ml: "മ", tl: "TL" };
+const SHORT: Record<string, string> = { en: "EN", ar: "ع", hi: "हि", ur: "اردو", ml: "മ", tl: "TL" };
 
 export function langMenu(only?: readonly string[]) {
 	const codes = LANG_CODES.filter((c) => !only || only.includes(c));
