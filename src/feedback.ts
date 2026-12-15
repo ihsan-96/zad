@@ -79,7 +79,7 @@ export function feedbackPage(as: string | null, done = false, error = "") {
 	return fbFrame(
 		`${t("fb.title")} · Zad`,
 		`<script>document.documentElement.classList.add('js')</script>
-<form method="post" action="/feedback" id="f" class="fq" novalidate>
+<form method="post" action="/feedback${lang() === "en" ? "" : `?lang=${lang()}`}" id="f" class="fq" novalidate>
 <input type="text" name="website" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
 ${error ? `<div style="margin-bottom:12px">${alert(esc(error), "danger")}</div>` : ""}
 

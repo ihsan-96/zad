@@ -291,7 +291,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const fd = await req.formData();
 		const err = await saveFeedback(fd);
 		if (err) return html(feedbackPage(String(fd.get("role") ?? ""), false, err), 400);
-		return Response.redirect(`${base}/feedback?done=1`, 303);
+		return Response.redirect(`${base}/feedback?done=1${lang() === "en" ? "" : `&lang=${lang()}`}`, 303);
 	}
 
 	// ---- Sellers: sign-up (/join), sign-in (phone + PIN), and the shop, all behind a seller session ----
@@ -627,6 +627,8 @@ export default {
 		const sellerFacing = url.pathname.startsWith("/join") || url.pathname.startsWith("/seller/shop");
 		if (sellerFacing && !picked.fromQuery && !/(?:^|;\s*)zad_lang=/.test(req.headers.get("cookie") ?? "")) picked = { lang: "ar", fromQuery: true };
 		// Seller pages and the console are written in English and Arabic; other choices read them in English.
+		// The feedback form opens in English unless the link names a language.
+		if (url.pathname === "/feedback" && !picked.fromQuery) picked = { lang: "en", fromQuery: false };
 		const sellerArea = url.pathname.startsWith("/seller") || url.pathname.startsWith("/join");
 		const lang: Lang = sellerArea && picked.lang !== "ar" ? "en" : picked.lang;
 		return withLang(lang, url, async () => {
