@@ -92,6 +92,8 @@ const SCHEMA = [
 
 /** Columns added after the first deploy. Each runs once; "duplicate column" errors mean it already ran. */
 const UPGRADES = [
+	"ALTER TABLE feedback ADD COLUMN exp TEXT",
+	"ALTER TABLE feedback ADD COLUMN reach TEXT",
 	"ALTER TABLE orders ADD COLUMN host_attempts INTEGER DEFAULT 0",
 	"ALTER TABLE orders ADD COLUMN host_note TEXT",
 	"ALTER TABLE orders ADD COLUMN price_confirmed INTEGER DEFAULT 0",
