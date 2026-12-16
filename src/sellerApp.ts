@@ -75,6 +75,21 @@ const CSS = `<style>
 .log .me .bub-in{background:var(--brand-soft);border:1px solid var(--brand-border)}
 .log .zad .bub-in{background:var(--surface);border:1px solid var(--border)}
 .log .tm{font-size:11px;color:var(--text-3);margin-top:2px}
+.prod.tap{cursor:pointer;width:100%;background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;color:inherit;text-align:start}
+.prod.tap:hover{background:var(--subtle)}
+.prod .chev{color:var(--text-3);flex:none}
+.zreply{display:none;gap:10px;align-items:flex-start;margin-bottom:14px;padding:12px 14px;border:1px solid var(--brand-border);background:var(--brand-soft);border-radius:14px}
+.zreply.show{display:flex}
+.zreply .av{flex:none;width:30px;height:30px;border-radius:9px;background:var(--brand);color:#fff;display:grid;place-items:center;font-family:var(--font-ar);font-weight:700}
+.zreply .txt{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:grid;place-items:center;height:46px;border-radius:12px;border:1px solid var(--border-strong);background:var(--surface);font-size:15px;cursor:pointer}
+.seg input:checked+span{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);font-weight:600}
+.linkrow-card{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:inherit;text-decoration:none;margin-top:16px}
+.linkrow-card .ic{flex:none;width:40px;height:40px;border-radius:12px;background:var(--subtle);display:grid;place-items:center;color:var(--text-2)}
+.chat{display:flex;flex-direction:column;gap:2px;padding-bottom:8px}
 </style>`;
 
 /** A bottom sheet with a form; opened by any [data-sheet="id"] button. */
@@ -103,7 +118,7 @@ function pinSheet() {
 	);
 }
 
-function frame(b: Base, tab: ShopTab, title: string, body: string, o: { scripts?: string; strings?: string[]; extra?: string; back?: string } = {}) {
+function frame(b: Base, tab: ShopTab, title: string, body: string, o: { scripts?: string; strings?: string[]; extra?: string; back?: string; bottom?: string } = {}) {
 	const tabs: Tab[] = [
 		{ href: R, icon: "store", label: t("shop.tab.home"), current: tab === "home" },
 		{ href: `${R}/add`, icon: "plus", label: t("shop.tab.add"), current: tab === "add" },
@@ -118,6 +133,7 @@ function frame(b: Base, tab: ShopTab, title: string, body: string, o: { scripts?
 		brandSub: shopName(b.seller),
 		actions: tab === "account" ? "" : `<a class="ib" href="${R}/account" aria-label="${esc(t("shop.account"))}">${icon("user", 21)}</a>`,
 		tabs: o.back ? null : tabs,
+		bottom: o.bottom,
 		extra: (b.seller.pin_hash ? "" : pinSheet()) + (o.extra ?? "") + SHEET_JS,
 		strings: ["v.errPin", "v.pinMismatch", ...(o.strings ?? [])],
 	});
@@ -178,21 +194,31 @@ const bubbleText = (m: ChatMessage) => {
 	return m.body ?? "";
 };
 
-export function shopAddPage(b: Base & { products: Product[]; messages: ChatMessage[]; added?: string | null }) {
-	const lastReply = [...b.messages].reverse().find((m) => m.direction === "out");
-	const prodRow = (p: Product) => {
-		const act = (what: string, label: string, cls = "btn-secondary") =>
-			`<form method="post" action="${R}/product/${p.id}/${what}"><button class="btn ${cls} btn-sm">${esc(label)}</button></form>`;
-		return `<div class="prod"><div style="min-width:0;flex:1">
+export function shopAddPage(b: Base & { products: Product[]; added?: string | null; saved?: boolean }) {
+	const prodRow = (p: Product) =>
+		`<button type="button" class="prod tap" data-sheet="edit${p.id}"><div style="min-width:0;flex:1">
 <div class="nm" dir="auto">${esc(p.name_ar ?? p.name_en ?? "")}${p.name_en && p.name_ar ? ` <span class="faint xs" style="font-weight:400">${esc(p.name_en)}</span>` : ""}</div>
-${
-	p.price_aed != null
-		? `<div class="pr">${aed(p.price_aed)}${p.unit ? ` / ${esc(unitText(p.unit))}` : ""} · ${p.status === "sold_out" ? badge(esc(t("chat.pSold")), "neutral") : badge(esc(t("chat.pLive")), "success")}</div>`
-		: `<div class="pr">${badge(esc(t("shop.needsPrice")), "warning")}</div>
-<form method="post" action="${R}/product/${p.id}/price" class="inline-price"><input class="input num" name="price" type="number" inputmode="decimal" step="0.5" min="0" required placeholder="${esc(t("shop.priceAed"))}"><button class="btn btn-primary btn-sm" style="height:40px">${esc(t("shop.save"))}</button></form>`
-}</div>
-<div class="acts">${p.price_aed != null ? (p.status === "sold_out" ? act("live", t("shop.available")) : act("sold", t("shop.soldOut"))) : ""}${act("remove", "×", "btn-ghost")}</div></div>`;
-	};
+<div class="pr">${
+			p.price_aed != null
+				? `${aed(p.price_aed)}${p.unit ? ` / ${esc(unitText(p.unit))}` : ""}${p.stock != null ? ` · ${esc(t("shop.inStock", { n: p.stock }))}` : ""} · ${p.status === "sold_out" ? badge(esc(t("chat.pSold")), "neutral") : badge(esc(t("chat.pLive")), "success")}`
+				: badge(esc(t("shop.needsPrice")), "warning")
+		}</div></div><span class="chev">${icon("chevronRight", 18, "flip")}</span></button>`;
+	const editSheet = (p: Product) =>
+		sheet(
+			`edit${p.id}`,
+			t("shop.edit"),
+			`<form method="post" action="${R}/product/${p.id}/edit" novalidate>
+<div class="f"><label class="label" for="na${p.id}">${esc(t("shop.nameAr"))}</label><input class="input" id="na${p.id}" name="name_ar" maxlength="80" dir="rtl" value="${esc(p.name_ar ?? "")}"></div>
+<div class="f"><label class="label" for="ne${p.id}">${esc(t("shop.nameEn"))}</label><input class="input" id="ne${p.id}" name="name_en" maxlength="80" dir="ltr" value="${esc(p.name_en ?? "")}"></div>
+<div class="row2" style="margin-top:14px"><div class="f" style="margin-top:0"><label class="label" for="pp${p.id}">${esc(t("shop.priceAed"))}</label><input class="input num" id="pp${p.id}" name="price" type="number" inputmode="decimal" step="0.5" min="0" value="${p.price_aed ?? ""}"></div>
+<div class="f" style="margin-top:0"><label class="label" for="pu${p.id}">${esc(t("shop.pUnit"))}</label><select class="select" id="pu${p.id}" name="unit">${UNITS.map((u) => `<option value="${u}"${(p.unit ?? "piece") === u ? " selected" : ""}>${esc(t(`unit.${u}`))}</option>`).join("")}</select></div></div>
+<div class="f"><label class="label" for="ps${p.id}">${esc(t("shop.stock"))} <span class="opt">${esc(t("common.optional"))}</span></label><input class="input num" id="ps${p.id}" name="stock" type="number" inputmode="numeric" min="0" step="1" value="${p.stock ?? ""}"></div>
+<div class="f"><div class="seg">
+<label><input type="radio" name="status" value="live"${p.status !== "sold_out" ? " checked" : ""}><span>${esc(t("shop.available"))}</span></label>
+<label><input type="radio" name="status" value="sold_out"${p.status === "sold_out" ? " checked" : ""}><span>${esc(t("shop.soldOut"))}</span></label></div></div>
+<button class="btn btn-primary btn-block" style="--h:50px;margin-top:18px;border-radius:12px;font-weight:600">${esc(t("shop.save"))}</button></form>
+<form method="post" action="${R}/product/${p.id}/remove" style="margin-top:8px"><button class="btn btn-ghost btn-block" style="color:var(--danger)">${esc(t("shop.remove"))}</button></form>`,
+		);
 	const live = b.products.filter((p) => p.status !== "removed");
 	const typeSheet = sheet(
 		"typeSheet",
@@ -208,7 +234,8 @@ ${
 		"add",
 		t("shop.tab.add"),
 		`${b.added ? `<div style="margin-bottom:12px">${alert(esc(t("shop.addedOne", { name: b.added })), "success")}</div>` : ""}
-${lastReply ? `<div class="reply"><span class="av">ز</span><div class="bub-in" dir="auto">${esc(lastReply.body)}</div></div>` : ""}
+${b.saved ? `<div style="margin-bottom:12px">${alert(esc(t("shop.savedOne")), "success")}</div>` : ""}
+<div class="zreply" id="zreply" role="status"><span class="av">ز</span><div class="txt" id="zreplyT" dir="auto"></div><button type="button" class="ib" id="zreplyX" aria-label="${esc(t("v.close"))}">${icon("x", 18)}</button></div>
 <h1 style="font-size:20px;margin:2px 2px 4px">${esc(t("shop.addTitle"))}</h1>
 <p class="muted small" style="margin:0 2px 12px">${esc(t("shop.addSub"))}</p>
 <div class="ways">
@@ -216,32 +243,17 @@ ${lastReply ? `<div class="reply"><span class="av">ز</span><div class="bub-in" 
 <button type="button" class="way" id="mic"><span class="ic">${icon("mic", 22)}</span><span><b id="micT">${esc(t("shop.wVoice"))}</b><small id="micS">${esc(t("shop.wVoiceSub"))}</small></span></button>
 <button type="button" class="way" data-sheet="typeSheet"><span class="ic">${icon("plus", 22)}</span><span><b>${esc(t("shop.wType"))}</b><small>${esc(t("shop.wTypeSub"))}</small></span></button>
 </div>
-<div class="sect"><h2>${esc(t("chat.shop"))} <span class="count">${live.length}</span></h2></div>
+<div class="sect"><h2>${esc(t("chat.shop"))} <span class="count">${live.length}</span></h2>${live.length ? `<p class="small muted" style="margin-top:2px">${esc(t("shop.tapEdit"))}</p>` : ""}</div>
 <section class="rows">${live.length ? live.map(prodRow).join("") : `<div class="empty-s">${icon("package", 28)}<p>${esc(t("chat.noProducts"))}</p></div>`}</section>
-<details class="card"><summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center"><span><b>${esc(t("shop.talk"))}</b><span class="small muted" style="display:block;margin-top:2px">${esc(t("shop.talkSub"))}</span></span>${icon("message", 18)}</summary>
-<div class="log" style="margin-top:10px">${
-			b.messages.length
-				? b.messages
-						.slice(-30)
-						.map((m) => `<div class="bub ${m.direction === "in" ? "me" : "zad"}"><div class="bub-in" dir="auto">${esc(bubbleText(m))}</div><div class="tm">${when(m.created_at)}</div></div>`)
-						.join("")
-				: `<p class="small muted">${esc(t("chat.hello"))}</p>`
-		}</div>
-<form id="say" style="display:flex;gap:8px;margin-top:12px"><input class="input" name="text" id="sayT" dir="auto" maxlength="1000" placeholder="${esc(t("shop.sayPh"))}" style="height:46px"><button class="btn btn-primary" style="--h:46px" aria-label="${esc(t("chat.send"))}">${icon("send", 18)}</button></form>
-</details>
+<a class="linkrow-card" href="${R}/messages"><span class="ic">${icon("message", 20)}</span><span style="flex:1;min-width:0"><b>${esc(t("shop.talk"))}</b><span class="small muted" style="display:block;margin-top:2px">${esc(t("shop.talkSub"))}</span></span>${icon("chevronRight", 18, "flip")}</a>
 <div class="busy-over" id="over"><div><span class="spin"></span><b id="overT">${esc(t("shop.reading"))}</b><p class="muted small" style="margin-top:6px">${esc(t("shop.readingSub"))}</p></div></div>`,
 		{
-			extra: typeSheet,
+			extra: typeSheet + live.map(editSheet).join(""),
 			strings: ["chat.failed", "chat.noMic", "shop.reading", "shop.thinking", "shop.listening", "shop.stop", "shop.recording", "shop.wVoice", "shop.tooShort"],
-			scripts: `<script>
-const SEND=${JSON.stringify(`${R}/send`)};
-const over=document.getElementById('over'),overT=document.getElementById('overT');
-async function send(fd,label){overT.textContent=label;over.classList.add('show');
-const res=await fetch(SEND,{method:'POST',body:fd}).then(r=>r.json()).catch(()=>({error:tr('chat.failed')}));
-if(res.error){over.classList.remove('show');toast(res.error);return}
-location.reload()}
+			scripts: `<script>${SEND_JS}
+try{const r=sessionStorage.getItem('zadReply');if(r){sessionStorage.removeItem('zadReply');document.getElementById('zreplyT').textContent=r;document.getElementById('zreply').classList.add('show')}}catch(e){}
+document.getElementById('zreplyX').onclick=()=>document.getElementById('zreply').classList.remove('show');
 document.getElementById('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;const fd=new FormData();fd.append('file',f);send(fd,tr('shop.reading'))};
-document.getElementById('say').onsubmit=e=>{e.preventDefault();const v=document.getElementById('sayT').value.trim();if(!v)return;const fd=new FormData();fd.append('text',v);send(fd,tr('shop.thinking'))};
 const mic=document.getElementById('mic'),micT=document.getElementById('micT'),micS=document.getElementById('micS');let rec=null,chunks=[],timer=null;
 mic.onclick=async()=>{
 if(rec&&rec.state==='recording'){rec.stop();return}
@@ -255,6 +267,44 @@ if(blob.size<1500){micT.textContent=tr('shop.wVoice');micS.textContent=tr('shop.
 const fd=new FormData();fd.append('file',blob,'voice.'+(blob.type.includes('mp4')?'m4a':'webm'));send(fd,tr('shop.listening'))};
 rec.start();mic.classList.add('rec');const t0=Date.now();micT.textContent=tr('shop.stop');
 const tick=()=>{const s=Math.floor((Date.now()-t0)/1000);micS.textContent=tr('shop.recording')+' '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};tick();timer=setInterval(tick,500)};
+</script>`,
+		},
+	);
+}
+
+/** Shared by Add and Messages: send to the agent, keep its reply for one showing, reload. */
+const SEND_JS = `const SEND=${JSON.stringify(`${R}/send`)};
+const over=document.getElementById('over'),overT=document.getElementById('overT');
+async function send(fd,label,keep){overT.textContent=label;over.classList.add('show');
+const res=await fetch(SEND,{method:'POST',body:fd}).then(r=>r.json()).catch(()=>({error:tr('chat.failed')}));
+if(res.error){over.classList.remove('show');toast(res.error);return}
+if(!keep)try{sessionStorage.setItem('zadReply',(res.replies||[]).join('\\n\\n'))}catch(e){}
+location.reload()}`;
+
+/* -------------------------------------------------------------- messages */
+
+/** The whole conversation with Zad on its own screen, newest at the bottom, with the box to write. */
+export function shopMessagesPage(b: Base & { messages: ChatMessage[] }) {
+	return frame(
+		b,
+		"add",
+		t("shop.talk"),
+		`<p class="muted small" style="margin:0 2px 12px">${esc(t("shop.talkSub"))}</p>
+<div class="log chat" id="log">${
+			b.messages.length
+				? b.messages
+						.map((m) => `<div class="bub ${m.direction === "in" ? "me" : "zad"}"><div class="bub-in" dir="auto">${esc(bubbleText(m))}</div><div class="tm">${when(m.created_at)}</div></div>`)
+						.join("")
+				: `<p class="small muted">${esc(t("chat.hello"))}</p>`
+		}</div>
+<div class="busy-over" id="over"><div><span class="spin"></span><b id="overT">${esc(t("shop.thinking"))}</b></div></div>`,
+		{
+			back: `${R}/add`,
+			bottom: `<form id="say" style="display:flex;gap:8px;width:100%"><input class="input" name="text" id="sayT" dir="auto" maxlength="1000" placeholder="${esc(t("shop.sayPh"))}" style="height:48px;flex:1"><button class="btn btn-primary" style="--h:48px;width:52px;padding:0" aria-label="${esc(t("chat.send"))}">${icon("send", 18)}</button></form>`,
+			strings: ["chat.failed", "shop.thinking"],
+			scripts: `<script>${SEND_JS}
+window.scrollTo(0,document.body.scrollHeight);
+document.getElementById('say').onsubmit=e=>{e.preventDefault();const v=document.getElementById('sayT').value.trim();if(!v)return;const fd=new FormData();fd.append('text',v);send(fd,tr('shop.thinking'),true)};
 </script>`,
 		},
 	);

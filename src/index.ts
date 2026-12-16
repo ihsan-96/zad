@@ -14,7 +14,7 @@ import {
 	maybeGoLive,
 	signUpSeller,
 } from "./seller.ts";
-import { shopAccountPage, shopAddPage, shopHomePage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
+import { shopAccountPage, shopAddPage, shopHomePage, shopMessagesPage, shopOrdersPage, shopQrPage, UNITS, type ChatMessage } from "./sellerApp.ts";
 import { currentSeller, endSellerSession, sellerSignIn, setSellerPin, startSellerSession, useLinkKey } from "./sellerAuth.ts";
 import { joinLaterPage, joinPage, joinShopPage, LATER_REASONS, loginHelpPage, sellerLoginPage, SELLS, TOWNS } from "./join.ts";
 import { readFreeText, signInHelp } from "./signin.ts";
@@ -372,7 +372,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return startSellerSession(Response.redirect(`${base}/seller/shop${mm[2] && /^\/(add|orders|qr|account)$/.test(mm[2]) ? mm[2] : ""}`, 303), s2.id);
 	}
 
-	mm = m(/^\/seller\/shop(?:\/(add|orders|qr|account|send|product|pin|signout|order\/(confirm|decline)\/(\d+)|product\/(\d+)\/(sold|live|remove|price)))?\/?$/);
+	mm = m(/^\/seller\/shop(?:\/(add|messages|orders|qr|account|send|product|pin|signout|order\/(confirm|decline)\/(\d+)|product\/(\d+)\/(sold|live|remove|price|edit)))?\/?$/);
 	if (mm) {
 		if (!seller) return Response.redirect(`${base}/seller/login`, 303);
 		const s = seller;
@@ -383,14 +383,16 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 
 		if (req.method === "GET") {
 			const b = { seller: s, base, pending: await pendingN() };
-			if (sub === "add") {
+			if (sub === "add")
+				return html(shopAddPage({ ...b, products: await productsFor(s.id, true), added: url.searchParams.get("added"), saved: url.searchParams.has("saved") }));
+			if (sub === "messages") {
 				const messages = (
 					await db()
-						.prepare("SELECT * FROM (SELECT direction, kind, body, created_at, id FROM messages WHERE seller_id = ? ORDER BY id DESC LIMIT 40) ORDER BY id")
+						.prepare("SELECT * FROM (SELECT direction, kind, body, created_at, id FROM messages WHERE seller_id = ? ORDER BY id DESC LIMIT 60) ORDER BY id")
 						.bind(s.id)
 						.all<ChatMessage>()
 				).results;
-				return html(shopAddPage({ ...b, products: await productsFor(s.id, true), messages, added: url.searchParams.get("added") }));
+				return html(shopMessagesPage({ ...b, messages }));
 			}
 			if (sub === "orders") {
 				const all = (
@@ -493,6 +495,27 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 				if (mm[5] === "sold") await db().prepare("UPDATE products SET status = 'sold_out', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
 				if (mm[5] === "live") await db().prepare("UPDATE products SET status = 'live', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
 				if (mm[5] === "remove") await db().prepare("UPDATE products SET status = 'removed', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
+				if (mm[5] === "edit") {
+					const fd = await req.formData();
+					const ar = cleanText(fd.get("name_ar"), 80) || null;
+					const en = cleanText(fd.get("name_en"), 80) || null;
+					const priceRaw = String(fd.get("price") ?? "").trim();
+					const price = priceRaw === "" ? null : Number(priceRaw);
+					const stockRaw = String(fd.get("stock") ?? "").trim();
+					const stock = stockRaw === "" ? null : Math.max(0, Math.floor(Number(stockRaw)));
+					const unit = String(fd.get("unit") ?? "piece");
+					const status = fd.get("status") === "sold_out" ? "sold_out" : "live";
+					if ((ar || en) && (price === null || price >= 0) && (stock === null || Number.isFinite(stock))) {
+						await db()
+							.prepare("UPDATE products SET name_ar = ?, name_en = ?, price_aed = ?, unit = ?, stock = ?, status = ?, updated_at = datetime('now') WHERE id = ?")
+							.bind(ar, en, price, (UNITS as readonly string[]).includes(unit) ? unit : "piece", stock, price === null ? "draft" : status, pid)
+							.run();
+						ctx.waitUntil(fillNames(s.id));
+						await maybeGoLive(s.id, base);
+					}
+					await logEvent("catalogue_update", { via: "web_edit", product_id: pid }, s.id);
+					return back("/add?saved=1");
+				}
 				if (mm[5] === "price") {
 					const price = Number((await req.formData()).get("price"));
 					if (price >= 0)
