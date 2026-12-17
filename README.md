@@ -2,7 +2,7 @@
 
 **Tatweer Hackathon Edition 2 · Track 2: Community · "From visitors to opportunity"**
 
-*Zad* is the provision a traveller carries home. Zad turns every Liwa Festival visitor into a lasting customer of the Al Dhafra family they bought from. Sellers run their whole shop by sending WhatsApp voice notes in Arabic; visitors keep buying long after the drive home; delivery is booked by software alone.
+*Zad* is the provision a traveller carries home. Zad turns every Liwa Festival visitor into a lasting customer of the Al Dhafra family they bought from. Sellers run their shop with a voice note or a photo, in Arabic, on the web today and on WhatsApp next; visitors keep buying long after the drive home, in their own language.
 
 ---
 
@@ -26,6 +26,8 @@
 
 ## 3. How it works
 
+*This is the full design. The table [What works today](#what-works-today-and-what-is-next) shows which parts are live.*
+
 ### Seller side: WhatsApp, voice first, Arabic
 1. The seller sends a voice note: *"30 kilos of Khlas today, 40 dirhams a kilo, and Sukkari finished."* Zad updates the catalogue, prices and stock.
 2. The seller sends a photo; Zad writes the listing (product, grade, weight, price) in Arabic and English.
@@ -47,9 +49,17 @@
 - Second carrier and city leg: Aramex or Emirates Post as fallback; Careem's delivery API for same-day last mile inside Abu Dhabi and Dubai once parcels reach a city hub.
 - Payment goes from buyer to seller directly (payment link or cash on delivery). Zad never holds the money.
 
-## Live pilot
+## What works today, and what is next
 
-**https://zad.madiyan.workers.dev**: ask the festival, add a stall by photo, save stalls, order, and order the same again.
+**Live:** https://zad.madiyan.workers.dev (visitors) · https://zad.madiyan.workers.dev/join (sellers)
+
+| | Working today | Next |
+|---|---|---|
+| **Visitors** | Search every stall in Arabic, English, Hindi, Urdu, Malayalam or Tagalog ("dates and honey in Liwa"); AI answers in the visitor's language and never invents a stall. Stall pages, saved stalls, sign-in with phone and PIN, checkout, private order links, **Same again** in one tap. Add a stall by photographing it or its price board. | Reorder reminders timed to how fast each household uses a product; "back in season" alerts (rutab in July) |
+| **Sellers** | Sign up in Arabic in two steps. Add products by **voice note** (Whisper), **photo** of the product or price board (Llama 4 Scout), or typing; Zad writes each name in Arabic and English. Tap a product to edit price, stock or name. Confirm or decline orders with a final price. A QR code for the stall. Change anything by writing to Zad ("Khlas is now 40"). | Daily summary as a voice note |
+| **WhatsApp** | The same seller agent runs on the WhatsApp Cloud API: voice notes, photos, order alerts in Arabic with Confirm / Decline buttons. Running on Meta's test number, which can reach five registered phones. | A production number so any seller can use it |
+| **Hosts** | Operator console: call queue for sellers without WhatsApp, sellers who need help signing in, tester feedback, live numbers. Unanswered orders close after 24 hours. | Paid Zad hosts in each town |
+| **Delivery** | Each confirmed order gets the next Thursday or Sunday pickup run (Quiqup serves Liwa, Ruwais, Ghayathi and Madinat Zayed on those days) and runs are grouped by town; the host books the courier. | Booking through the Quiqup API once the account is approved |
 
 ## How sellers take part (they barely have to)
 
@@ -69,12 +79,12 @@ Sellers are busy and will not use an app. Zad works at every level of effort:
 | Stall photo, price board or screenshot → stall and product listings | Workers AI · Llama 4 Scout (Mistral Small 3.1 and Llama 3.2 Vision as fallbacks) |
 | Seller agent (catalogue and order actions) and visitor search, in any language | Workers AI · Llama 3.3 70B |
 | Search across all stalls ("Ask the festival") | Llama 3.3 over the stall index; Vectorize once the index grows |
-| Voice replies to sellers | Workers AI text-to-speech |
-| Orders, reorder cycles, analytics | D1 |
+| Voice replies to sellers (next) | Workers AI text-to-speech |
+| Sellers, products, orders, sessions, feedback, analytics | D1 |
 | Photos | Workers KV |
-| Seller channel | WhatsApp Cloud API |
+| Seller channel | Mobile web app (live) and WhatsApp Cloud API (test number) |
 | Visitor channel | Web page, no install: ask, add a stall by photo, save, order, "same again" |
-| Courier booking and tracking | Quiqup API, Aramex / Emirates Post as fallback |
+| Courier booking and tracking (next) | Quiqup API, Aramex / Emirates Post as fallback; booked by a host until then |
 
 Running cost per seller is close to zero, which is what lets Zad keep running after the hackathon.
 
@@ -113,27 +123,41 @@ Today, nobody can measure this.
 3. **2027–28:** experiences as well as products (farm visits at harvest, Sadu workshops, desert guiding by local youth), booked through the same chat.
 4. **Beyond:** the same model for every UAE region whose visitors leave after a season (Al Ain, Hatta, the east coast).
 
-## 9. Proof we will show
+## 9. Proof so far
 
-| Measure | How |
-|---|---|
-| Sellers live | Al Dhafra sellers onboarded and running their catalogue by voice |
-| Orders and AED to Al Dhafra sellers | Real orders from real buyers, from the order log |
-| Reorders | Buyers who order a second time |
-| Seller time | Minutes per day the seller spends on online sales |
-| Feedback | Recorded interviews with sellers and buyers (names removed) |
-| Partnership | Letter or email from an Al Dhafra seller or entity |
+Zad passed Milestone 3. Everyone below used the live site on their own phone; names are removed and quotes are shared with permission.
+
+| Tester | Tried | Ease (1–5) | Would use it | What they said |
+|---|---|---|---|---|
+| Visitor, Dubai | Searched, found a product, ordered | 5 | Yes | "The search and finding the product, and ordering was smooth." Asked how a seller adds a whole catalogue. |
+| Seller, first festival (Global Village); customers reach them on WhatsApp | Signed up, added products by voice | 5 | Yes | "The voice product adding" worked best. Missing: product edit. Confusing: the message history under the add screen. |
+
+**What changed because of them** (commit `1bd758e`): sellers now tap a product to edit its name, price, stock or availability, and the conversation with Zad moved to its own Messages screen. The visitor's question (how does a seller add a whole catalogue?) is answered by the seller side: one photo of a price board or one voice note lists many products at once.
+
+**Numbers from the live site** (18 Dec): 3 real stalls besides the 2 labelled demo stalls (2 signed up themselves, 1 added by a visitor's photo), 10 live products, 3 orders placed during testing. Orders that no seller confirmed closed automatically after 24 hours, as designed.
+
+**Still to measure with Al Dhafra sellers:** orders and AED reaching them, reorders, and minutes per day a seller spends on online sales.
 
 ## 10. Plan
 
-| Date | Goal |
+| Date | Goal | Status |
+|---|---|---|
+| 10 Dec | Plan, repo, first Worker | Done |
+| 11–14 Dec | Seller agent (voice, photo, text), visitor search, orders, WhatsApp on a test number, sign-up and sign-in | Done |
+| 15 Dec | **Milestone 3:** core tested by real people, feedback recorded | Passed |
+| 16–18 Dec | Product edit and Messages screen from tester feedback; Al Dhafra seller outreach; deck and demo video | Done / in progress |
+| 19 Dec | **Final submission** | |
+| 26 Dec | Finals in Mezaira'a: live demo with sellers' stalls and printed QR codes | |
+| Jan 2027 | Production WhatsApp number, Quiqup API booking, first Zad hosts, reorder reminders | |
+
+## AI tools used
+
+| Where | Tool |
 |---|---|
-| 10 Dec | Plan, repo, seller outreach list |
-| 11–13 Dec | Working core: voice note → catalogue → buyer chat → order → seller confirms. First sellers onboarded remotely |
-| **15 Dec** | **Milestone 3:** core tested with at least 2 real sellers and buyers; feedback in the repo |
-| 16–18 Dec | Courier booking and pickup-day grouping, reorder timing, results measured, deck and demo video |
-| **19 Dec** | **Final submission** |
-| 26 Dec | Finals in Mezaira'a |
+| Voice notes to text (Arabic and other languages) | Workers AI · `@cf/openai/whisper-large-v3-turbo` |
+| Reading stall photos, price boards and screenshots | Workers AI · `@cf/meta/llama-4-scout-17b-16e-instruct`, with `@cf/mistralai/mistral-small-3.1-24b-instruct` and `@cf/meta/llama-3.2-11b-vision-instruct` as fallbacks |
+| Seller agent, visitor search answers, Arabic/English names, reading free-text answers | Workers AI · `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
+| Building the product: code, tests, translation review, research | Claude Code (Anthropic) |
 
 ## 11. Risks and how we handle them
 
