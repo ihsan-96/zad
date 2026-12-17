@@ -51,7 +51,7 @@
 
 ## What works today, and what is next
 
-**Live:** https://zad.madiyan.workers.dev (visitors) · https://zad.madiyan.workers.dev/join (sellers)
+**Live:** https://zad.madiyan.workers.dev (visitors) · https://zad.madiyan.workers.dev/join (sellers) · [Pitch deck (PDF)](docs/deck/Zad-deck.pdf)
 
 | | Working today | Next |
 |---|---|---|
