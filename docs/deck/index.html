@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zad · Tatweer Hackathon Edition 2 · Community track</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@page { size: 1920px 1080px; margin: 0 }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+:root { --bg:#f7f6f3; --surface:#fff; --text:#1a1917; --text-2:#55524c; --text-3:#86827a; --border:#e4e2dd; --brand:#9a3b16; --brand-soft:#fbf1ec; --brand-border:#f0d6c8; --success:#15703f; --success-soft:#ecf7f0 }
+html { background:#2a2724 }
+body { font-family:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif; color:var(--text); -webkit-print-color-adjust:exact; print-color-adjust:exact }
+.ar { font-family:"IBM Plex Sans Arabic",sans-serif }
+.slide { width:1920px; height:1080px; background:var(--bg); position:relative; overflow:hidden; padding:96px 120px; margin:0 auto 40px; break-after:page; display:flex; flex-direction:column }
+@media print { .slide { margin:0 } html { background:none } }
+.kicker { font-size:22px; font-weight:600; color:var(--brand); letter-spacing:.06em; text-transform:uppercase; margin-bottom:18px }
+h1 { font-size:76px; line-height:1.05; font-weight:700; letter-spacing:-.02em }
+h2 { font-size:58px; line-height:1.1; font-weight:700; letter-spacing:-.015em; max-width:1400px }
+.lead { font-size:30px; line-height:1.45; color:var(--text-2); margin-top:22px; max-width:1200px }
+.foot { position:absolute; left:120px; right:120px; bottom:44px; display:flex; justify-content:space-between; font-size:18px; color:var(--text-3) }
+.foot b { color:var(--brand); font-weight:600 }
+.mark { display:inline-grid; place-items:center; width:64px; height:64px; border-radius:16px; background:var(--brand); color:#fff; font-family:"IBM Plex Sans Arabic"; font-weight:700; font-size:38px; padding-bottom:6px }
+.phone { width:300px; border-radius:34px; border:9px solid #1d1b19; overflow:hidden; background:#fff; box-shadow:0 30px 60px rgba(30,20,10,.18) }
+.phone img { display:block; width:100%; height:auto }
+.phone.crop { height:600px } .phone.crop img { object-fit:cover; object-position:top; height:100% }
+.cap { font-size:21px; line-height:1.4; color:var(--text-2); margin-top:20px; max-width:300px }
+.cap b { color:var(--text); display:block; font-size:23px; margin-bottom:4px }
+.grid { display:grid; gap:36px }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:34px 36px }
+.card h3 { font-size:31px; margin-bottom:12px }
+.card p, .card li { font-size:26px; line-height:1.45; color:var(--text-2) }
+.card ul { padding-left:24px } .card li { margin:6px 0 }
+.stat { font-size:64px; font-weight:700; color:var(--brand); letter-spacing:-.02em; line-height:1 }
+.stat-l { font-size:22px; color:var(--text-2); margin-top:10px; line-height:1.4 }
+table { border-collapse:collapse; width:100%; font-size:26px }
+th { text-align:left; font-size:18px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:.05em; padding:0 18px 14px; border-bottom:2px solid var(--border) }
+td { padding:22px 18px; border-bottom:1px solid var(--border); vertical-align:top; line-height:1.4; color:var(--text-2) }
+td:first-child { color:var(--text); font-weight:600; white-space:nowrap }
+tr.zad td { background:var(--brand-soft); color:var(--text) } tr.zad td:first-child { color:var(--brand) }
+.pill { display:inline-block; font-size:18px; font-weight:600; padding:6px 14px; border-radius:99px; background:var(--success-soft); color:var(--success) }
+.pill.next { background:#eef0f4; color:#4a5568 }
+.arrow { font-size:44px; color:var(--brand-border); align-self:center }
+blockquote { font-size:25px; line-height:1.45; color:var(--text); border-left:4px solid var(--brand); padding-left:22px }
+blockquote small { display:block; font-size:19px; color:var(--text-3); margin-top:8px }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide" style="flex-direction:row;align-items:center;gap:80px">
+  <div style="flex:1">
+    <div style="display:flex;align-items:center;gap:20px;margin-bottom:44px"><span class="mark">ز</span><span style="font-size:40px;font-weight:700">Zad <span class="ar" style="color:var(--text-3);font-weight:600">زاد</span></span></div>
+    <h1>Al Dhafra sellers keep selling to festival visitors after they go home.</h1>
+    <p class="lead">Sellers build their shop with a voice note or a photo, in Arabic. Visitors find them again and reorder from anywhere in the UAE, in their own language.</p>
+    <p style="margin-top:44px;font-size:24px;color:var(--text-2)">Live now: <b style="color:var(--brand)">zad.madiyan.workers.dev</b></p>
+  </div>
+  <div style="display:flex;gap:28px;align-items:flex-start">
+    <div class="phone" style="margin-top:80px"><img src="img/07-products.jpg" alt="Seller shop in Arabic"></div>
+    <div class="phone"><img src="img/10-answer-ml.jpg" alt="Visitor search in Malayalam"></div>
+  </div>
+  <div class="foot"><span>Tatweer Hackathon Edition 2 · Track 2: Community · “From visitors to opportunity”</span><span>github.com/ihsan-96/zad</span></div>
+</section>
+
+<!-- 2. Problem -->
+<section class="slide">
+  <div class="kicker">The problem</div>
+  <h2>The value of the festival drives home with the visitors.</h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:64px">
+    <div class="card"><div class="stat">700,000+</div><div class="stat-l">visitors at the last Liwa International Festival. This edition runs 11 Dec 2026 – 2 Jan 2027.</div></div>
+    <div class="card"><div class="stat">2–4 hours</div><div class="stat-l">the drive home to Abu Dhabi, Dubai and the northern emirates. The next purchase goes to a city supermarket.</div></div>
+    <div class="card"><div class="stat">0</div><div class="stat-l">links between a buyer and the Al Dhafra family they bought dates, honey, oud or Sadu from. Many stalls are cash-only.</div></div>
+  </div>
+  <div class="card" style="margin-top:36px;background:var(--brand-soft);border-color:var(--brand-border)">
+    <h3>Why small sellers are not online already</h3>
+    <p>noon, Instagram and WhatsApp Business exist, but each needs English listings, product photos, someone answering chats all day and a delivery contract. <b style="color:var(--text)">Selling online is a second job. Zad makes it a voice note.</b></p>
+  </div>
+  <div class="foot"><span>Sources: Abu Dhabi Media Office; WAM (ADAFSA farmers’ market). Links in the repository README.</span><span>2 / 8</span></div>
+</section>
+
+<!-- 3. How it works -->
+<section class="slide">
+  <div class="kicker">How it works</div>
+  <h2>Almost no effort from the seller. One tap for the visitor.</h2>
+  <div style="display:grid;grid-template-columns:1fr 60px 1fr 60px 1fr;gap:20px;margin-top:60px">
+    <div class="card"><h3>1 · The seller talks</h3><ul><li>Sends a <b>voice note</b> in Arabic, a <b>photo</b> of a price board, or types</li><li>Zad lists each product with price and unit, named in Arabic and English</li><li>Gets a QR code for the stall</li></ul></div>
+    <div class="arrow">→</div>
+    <div class="card"><h3>2 · The visitor finds them</h3><ul><li>Scans the QR at the stall or searches every stall</li><li>Asks in Arabic, English, Hindi, Urdu, Malayalam or Tagalog</li><li>Saves the stall, orders from home</li></ul></div>
+    <div class="arrow">→</div>
+    <div class="card"><h3>3 · The order reaches Al Dhafra</h3><ul><li>The seller confirms with a final price; nothing ships without it</li><li>Pickup runs from Liwa, Ruwais, Ghayathi and Madinat Zayed on Thursdays and Sundays</li><li><b>Same again</b> reorders in one tap</li></ul></div>
+  </div>
+  <p class="lead" style="margin-top:44px;font-size:25px">Payment goes from buyer to seller directly. Zad never holds the money. Sellers without a smartphone are covered by a Zad host who calls them.</p>
+  <div class="foot"><span>Zad · Tatweer Hackathon Edition 2</span><span>3 / 8</span></div>
+</section>
+
+<!-- 4. Demo -->
+<section class="slide" style="padding-bottom:70px">
+  <div class="kicker">Working today · screens from the live site, 17 Dec 2026</div>
+  <h2 style="font-size:50px">From a price board to a repeat order.</h2>
+  <div style="display:flex;gap:30px;margin-top:44px;align-items:flex-start;justify-content:space-between">
+    <div><div class="phone crop" style="border-radius:20px;background:#3b2a1a"><img src="img/board.jpg" alt="Sample price board" style="object-fit:contain;object-position:center"></div><p class="cap"><b>Sample price board</b>Photographed by the seller.</p></div>
+    <div><div class="phone crop"><img src="img/07-products.jpg" alt=""></div><p class="cap"><b>4 products in ~15 s</b>Prices, units, Arabic and English names, live in the shop.</p></div>
+    <div><div class="phone crop"><img src="img/06-after-voice.jpg" alt=""></div><p class="cap"><b>Arabic voice note</b>“Sidr honey from Liwa, 120 dirhams a kilo” becomes a product.</p></div>
+    <div><div class="phone crop"><img src="img/10-answer-ml.jpg" alt=""></div><p class="cap"><b>Search in Malayalam</b>“Where can I get Majdool dates in Liwa?” finds the stall and price.</p></div>
+    <div><div class="phone crop"><img src="img/17-order-confirmed.jpg" alt=""></div><p class="cap"><b>Confirmed, then Same again</b>The seller confirms; the visitor reorders in one tap.</p></div>
+  </div>
+  <div class="foot"><span>The stall in these screens is a labelled test stall.</span><span>4 / 8</span></div>
+</section>
+
+<!-- 5. Who gains -->
+<section class="slide">
+  <div class="kicker">Impact on Al Dhafra</div>
+  <h2>Who gains, and what they gain.</h2>
+  <table style="margin-top:56px">
+    <tr><th style="width:420px">Who</th><th>What they gain</th></tr>
+    <tr><td>Al Dhafra sellers</td><td>Sales all year instead of only during festivals; buyers across the UAE; no app, website or English needed. Home producers, date farms, honey keepers, craftswomen and small shops in Mezaira'a, Madinat Zayed, Ghayathi and Ruwais.</td></tr>
+    <tr><td>Young people of the region</td><td>Paid roles as Zad hosts: onboarding sellers in their town, photographing products, calling sellers who prefer the phone, consolidating parcels on pickup days.</td></tr>
+    <tr><td>Visitors</td><td>The exact dates or oud they loved, reordered from home in their own language.</td></tr>
+    <tr><td>The region</td><td>Spending that keeps reaching Al Dhafra after the season, and consented, aggregate data on what visitors want and what sells out: signals for new local businesses.</td></tr>
+  </table>
+  <div class="foot"><span>The same model fits the Liwa Date Festival (July) and the Al Dhafra Festival, bringing visitors back outside the winter season.</span><span>5 / 8</span></div>
+</section>
+
+<!-- 6. Novelty -->
+<section class="slide">
+  <div class="kicker">What already exists</div>
+  <h2>Others give sellers a storefront. Zad keeps the relationship.</h2>
+  <table style="margin-top:50px">
+    <tr><th style="width:380px">Existing</th><th>What it does</th><th>Why it does not solve this</th></tr>
+    <tr><td>noon (Khalifa Fund e-Empower)</td><td>Marketplace for verified local businesses</td><td>English listings, catalogue work and fulfilment rules; no link to the visitor the seller met</td></tr>
+    <tr><td>Instagram, WhatsApp Business</td><td>Free storefront and chat</td><td>The seller answers every message by hand; no search across sellers; no delivery booking</td></tr>
+    <tr><td>Sougha, Irthi</td><td>Support and sales for Emirati crafts</td><td>Crafts only, curated by institutions; not every small seller</td></tr>
+    <tr><td>Liwa Festival app</td><td>Schedule, map, camping</td><td>Serves the festival days, not what happens after; no seller listings</td></tr>
+    <tr class="zad"><td>Zad</td><td>Visitor ↔ seller link that survives the trip</td><td>Run by voice note or photo in Arabic; multilingual search across every stall; seller-confirmed orders; grouped pickups from remote towns</td></tr>
+  </table>
+  <div class="foot"><span>Zad · Tatweer Hackathon Edition 2</span><span>6 / 8</span></div>
+</section>
+
+<!-- 7. Proof -->
+<section class="slide">
+  <div class="kicker">Proof</div>
+  <h2>Live, tested by real people, improved from their feedback.</h2>
+  <div class="grid" style="grid-template-columns:1.1fr 1fr;margin-top:50px">
+    <div class="card">
+      <h3>Testers (Milestone 3 passed)</h3>
+      <blockquote>“The search and finding the product, and ordering was smooth.”<small>Visitor from Dubai · ease 5/5 · would use it</small></blockquote>
+      <blockquote style="margin-top:26px">“The voice product adding” worked best; asked for product edit.<small>Seller at a festival stall (Global Village) · ease 5/5 · would use it</small></blockquote>
+      <p style="margin-top:26px"><b style="color:var(--text)">Shipped within two days:</b> tap-to-edit products and a separate Messages screen, both from the seller’s feedback.</p>
+    </div>
+    <div class="card">
+      <h3>What works today</h3>
+      <p style="line-height:2"><span class="pill">Live</span> Voice, photo and text listing (Arabic)<br>
+      <span class="pill">Live</span> Search in 6 languages, no invented stalls<br>
+      <span class="pill">Live</span> Accounts, orders, seller confirmation, Same again<br>
+      <span class="pill">Live</span> QR codes, host console, pickup-day grouping<br>
+      <span class="pill">Test</span> WhatsApp seller agent (Meta test number)<br>
+      <span class="pill next">Next</span> Production WhatsApp number, courier API booking</p>
+    </div>
+  </div>
+  <div class="foot"><span>Tester names removed; quotes shared with permission.</span><span>7 / 8</span></div>
+</section>
+
+<!-- 8. Sustainability -->
+<section class="slide">
+  <div class="kicker">Sustainability and next steps</div>
+  <h2>Cheap to run, so it keeps running after the hackathon.</h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:56px">
+    <div class="card"><h3>Business model</h3><ul><li>Free first season for sellers</li><li>Then 5–8% commission on orders</li><li>Courier fee passed through at cost</li><li>Hosts earn a share for sellers they support</li></ul></div>
+    <div class="card"><h3>Running cost</h3><ul><li>Cloudflare Workers, D1 and Workers AI</li><li>Close to zero per seller; no servers, warehouse or fleet</li><li>Open source (MIT)</li></ul></div>
+    <div class="card"><h3>Partners it fits</h3><ul><li>ADAFSA (farmers’ market)</li><li>Khalifa Fund, Sougha (supported producers)</li><li>Department of Culture and Tourism (festival vendors)</li></ul></div>
+  </div>
+  <div class="card" style="margin-top:36px;display:flex;gap:60px;align-items:center">
+    <h3 style="margin:0;white-space:nowrap">Next</h3>
+    <p><b style="color:var(--text)">Dec:</b> first Al Dhafra sellers live; demo at the finals in Mezaira'a with printed stall QR codes. <b style="color:var(--text)">Jan 2027:</b> production WhatsApp number, courier API booking, first Zad hosts, reorder reminders. <b style="color:var(--text)">July 2027:</b> Liwa Date Festival.</p>
+  </div>
+  <div class="foot"><span><b>zad.madiyan.workers.dev</b> · github.com/ihsan-96/zad</span><span>8 / 8</span></div>
+</section>
+
+</body>
+</html>
