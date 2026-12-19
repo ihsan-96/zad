@@ -269,7 +269,21 @@ export async function notifySellerOfOrder(
 	emirate: string,
 ): Promise<"text" | "template" | null> {
 	if (!stall.phone) return null;
-	const lines = items.map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
+	// Each line names the product in the alert's language (the order stores one name), and Arabic lines start with
+	// a right-to-left mark so "•" and "×" stay in place when Latin text or digits follow.
+	const ids = items.map((i) => i.product_id).filter((id) => id > 0);
+	const names = new Map<number, { en: string | null; ar: string | null }>();
+	if (ids.length) {
+		const rows = (await db().prepare(`SELECT id, name_en, name_ar FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: number; name_en: string | null; name_ar: string | null }>()).results;
+		for (const r of rows) names.set(r.id, { en: r.name_en, ar: r.name_ar });
+	}
+	const noteOf = (i: OrderItem) => i.name.replace(/^ملاحظة: /, "");
+	const RLM = "\u200F";
+	const lines = items.map((i) =>
+		i.product_id > 0
+			? `${i.qty} × ${names.get(i.product_id)?.ar ?? i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`
+			: `ملاحظة: ${noteOf(i)}`,
+	);
 	const pickupIso = nextPickupDate();
 	const pickup = arabicDay(pickupIso);
 	const emirateEn = emirate;
@@ -281,10 +295,12 @@ export async function notifySellerOfOrder(
 	if (recent) {
 		// Inside WhatsApp's 24-hour window the alert is free text, in the language the seller last wrote in.
 		const en = (await lastLang(stall.id)) === "en";
-		const enLines = items.map((i) => `${i.qty} × ${i.name.replace(/^ملاحظة: /, "Note: ")}${i.price_aed ? ` (${i.price_aed} AED)` : ""}`);
+		const enLines = items.map((i) =>
+			i.product_id > 0 ? `${i.qty} × ${names.get(i.product_id)?.en ?? i.name}${i.price_aed ? ` (AED ${i.price_aed})` : ""}` : `Note: ${noteOf(i)}`,
+		);
 		const body = en
 				? `🛍️ New order ${ref} from a customer in ${emirateEn}:\n${enLines.map((l) => "• " + l).join("\n")}\n${subtotal ? `Total ${subtotal} AED at your listed prices.` : "No price yet: reply with your price for this request, e.g. \"ok, 80\"."} The courier comes by on ${englishDay(pickupIso)}.\nReply "ok" to confirm or "no" to decline.`
-				: `🛍️ طلب جديد ${ref} من زبون في ${emirate}:\n${lines.map((l) => "• " + l).join("\n")}\n${subtotal ? `المجموع ${subtotal} درهم حسب الأسعار المسجلة.` : "ما في سعر محدد: رد بسعرك لهذا الطلب، مثلاً «تمام، 80»."} المندوب يمر عليك يوم ${pickup}.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`;
+				: `🛍️ طلب جديد ${ref} من زبون في ${emirate}:\n${lines.map((l) => `${RLM}• ${l}`).join("\n")}\n${subtotal ? `المجموع ${subtotal} درهم حسب الأسعار المسجلة.` : "ما في سعر محدد: رد بسعرك لهذا الطلب، مثلاً «تمام، 80»."} المندوب يمر عليك يوم ${pickup}.\nرد بـ «تمام» للتأكيد أو «لا» للاعتذار.`;
 		const ok = await sendText(stall.phone, body);
 		if (ok) {
 			await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'order', ?)").bind(stall.id, body).run();
@@ -302,7 +318,7 @@ export async function notifySellerOfOrder(
 		// Kept in the seller's message history (and so a typed "تمام" right after it confirms this order).
 		await db()
 			.prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'order', ?)")
-			.bind(stall.id, `🛍️ طلب جديد ${ref} من زبون في ${emirate}:\n${lines.map((l) => "• " + l).join("\n")}\nالمجموع ${subtotal} درهم. [تأكيد الطلب] [أعتذر عن الطلب]`)
+			.bind(stall.id, `🛍️ طلب جديد ${ref} من زبون في ${emirate}:\n${lines.map((l) => `${RLM}• ${l}`).join("\n")}\nالمجموع ${subtotal} درهم. [تأكيد الطلب] [أعتذر عن الطلب]`)
 			.run();
 	}
 	return ok ? "template" : null;
