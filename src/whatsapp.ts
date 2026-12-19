@@ -62,6 +62,8 @@ export async function downloadMedia(mediaId: string): Promise<{ bytes: ArrayBuff
 
 export interface IncomingMessage {
 	from: string;
+	/** WhatsApp's message id (wamid...), used to ignore Meta's retries of the same message. */
+	id?: string;
 	kind: "text" | "audio" | "image" | "other";
 	text?: string;
 	mediaId?: string;
@@ -76,19 +78,23 @@ export function parseWebhook(payload: any): IncomingMessage[] {
 	for (const entry of payload?.entry ?? []) {
 		for (const change of entry?.changes ?? []) {
 			for (const m of change?.value?.messages ?? []) {
-				if (m.type === "text") out.push({ from: m.from, kind: "text", text: m.text?.body });
-				else if (m.type === "audio") out.push({ from: m.from, kind: "audio", mediaId: m.audio?.id });
+				if (m.type === "text") out.push({ from: m.from, id: m.id, kind: "text", text: m.text?.body });
+				else if (m.type === "audio") out.push({ from: m.from, id: m.id, kind: "audio", mediaId: m.audio?.id });
+				// An audio file sent with "attach → document" (WhatsApp Desktop can't send a file as a voice note).
+				else if (m.type === "document" && /^audio\//.test(m.document?.mime_type ?? ""))
+					out.push({ from: m.from, id: m.id, kind: "audio", mediaId: m.document?.id });
 				else if (m.type === "image")
-					out.push({ from: m.from, kind: "image", mediaId: m.image?.id, caption: m.image?.caption });
+					out.push({ from: m.from, id: m.id, kind: "image", mediaId: m.image?.id, caption: m.image?.caption });
 				else if (m.type === "button")
-					out.push({ from: m.from, kind: "text", text: m.button?.text, payload: m.button?.payload });
+					out.push({ from: m.from, id: m.id, kind: "text", text: m.button?.text, payload: m.button?.payload });
 				else if (m.type === "interactive")
 					out.push({
 						from: m.from,
+						id: m.id,
 						kind: "text",
 						text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title,
 					});
-				else out.push({ from: m.from, kind: "other" });
+				else out.push({ from: m.from, id: m.id, kind: "other" });
 			}
 		}
 	}

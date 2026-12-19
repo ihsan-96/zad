@@ -25,8 +25,10 @@ import { esc } from "./ui.ts";
 import { feedbackPage, feedbackPanel, recentFeedback, saveFeedback } from "./feedback.ts";
 import { lastReaderError } from "./vision.ts";
 import { lang, langCookie, pickLang, t, withLang, type Lang } from "./i18n.ts";
-import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot } from "./visitor.ts";
+import { pickTheme, themeCookie } from "./theme.ts";
+import { ask, getOrCreateBuyer, placeOrder, savedStalls, saveStall, spot, UnreadablePhoto, UnsafeContent } from "./visitor.ts";
 import { downloadMedia, parseWebhook, sendText } from "./whatsapp.ts";
+import { allowInbound, cleanPrice, cleanPublic, unsafePublic, verifyMetaSignature } from "./guard.ts";
 
 const html = (body: string, status = 200) =>
 	new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
@@ -84,13 +86,37 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		return ok ? new Response(url.searchParams.get("hub.challenge") ?? "") : new Response("forbidden", { status: 403 });
 	}
 	if (path === "/seller/whatsapp" && req.method === "POST") {
-		const payload = await req.json().catch(() => null);
+		// Only Meta can post here: the body must carry Meta's signature, made with the app secret.
+		const raw = await req.text();
+		const secret = env.WA_APP_SECRET && env.WA_APP_SECRET !== "none" ? env.WA_APP_SECRET : null;
+		if (secret && !(await verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), secret))) {
+			ctx.waitUntil(logEvent("webhook_rejected", { reason: "bad signature" }));
+			return new Response("forbidden", { status: 403 });
+		}
+		if (!secret) console.warn("WA_APP_SECRET is not set: WhatsApp webhook signatures are not checked");
+		let payload: unknown = null;
+		try {
+			payload = JSON.parse(raw);
+		} catch {}
 		const msgs = parseWebhook(payload);
 		// Reply after acknowledging, so WhatsApp does not retry.
 		ctx.waitUntil(
 			(async () => {
 				for (const msg of msgs) {
 					try {
+						if (msg.id) {
+							const fresh = await db().prepare("INSERT OR IGNORE INTO wa_seen (id) VALUES (?)").bind(msg.id).run();
+							if (!fresh.meta.changes) continue; // a retry of a message already handled
+						}
+						const gate = await allowInbound(msg.from);
+						if (!gate.ok) {
+							if (gate.notice)
+								await sendText(
+									msg.from,
+									"وصلتنا رسائل كثيرة من هذا الرقم، بنرد عليك بعد شوي.\nWe've had a lot of messages from this number. We'll reply again a bit later.",
+								);
+							continue;
+						}
 						let audio: ArrayBuffer | undefined, image: ArrayBuffer | undefined, imageMime: string | undefined;
 						if (msg.mediaId && msg.kind === "audio") audio = (await downloadMedia(msg.mediaId)).bytes;
 						if (msg.mediaId && msg.kind === "image") {
@@ -104,12 +130,21 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 									{ phone: msg.from, kind: msg.kind, text: msg.text, audio, image, imageMime, caption: msg.caption },
 									base,
 								);
-						for (const r of replies) await sendText(msg.from, r);
+						let delivered = true;
+						for (const r of replies) delivered = (await sendText(msg.from, r)) && delivered;
+						// Meta's test number can't answer phones outside its list: put the sender in the hosts' call list instead of dropping them.
+						if (!delivered) {
+							const seen = await db()
+								.prepare("SELECT 1 FROM events WHERE kind = 'wa_unreachable' AND json_extract(data, '$.phone') = ? AND created_at > datetime('now', '-1 day')")
+								.bind(msg.from)
+								.first();
+							if (!seen) await logEvent("wa_unreachable", { phone: msg.from });
+						}
 						const who = await db().prepare("SELECT id FROM sellers WHERE phone = ?").bind(msg.from).first<{ id: number }>();
 						if (who) await fillNames(who.id);
 					} catch (e) {
 						console.error("seller message failed", e);
-						await sendText(msg.from, "عذراً، صار خطأ. حاول مرة ثانية بعد شوي.");
+						await sendText(msg.from, "عذراً، صار خطأ. حاول مرة ثانية بعد شوي.\nSorry, something went wrong. Please try again in a moment.");
 					}
 				}
 			})(),
@@ -150,7 +185,12 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const file = fd.get("photo") as unknown as File | null;
 		if (!file || typeof file === "string" || !file.size) return json({ error: t("err.photo") }, 400);
 		if (file.size > MAX_UPLOAD) return json({ error: t("err.photoBig") }, 400);
-		const r = await spot(await file.arrayBuffer(), file.type || "image/jpeg", String(fd.get("note") ?? "") || undefined, String(fd.get("zone") ?? "") || undefined);
+		const r = await spot(await file.arrayBuffer(), file.type || "image/jpeg", String(fd.get("note") ?? "") || undefined, String(fd.get("zone") ?? "") || undefined).catch((e) => {
+			if (e instanceof UnsafeContent || e instanceof UnreadablePhoto) return e;
+			throw e;
+		});
+		if (r instanceof UnsafeContent) return json({ error: t("err.photoUnsafe") }, 400);
+		if (r instanceof UnreadablePhoto) return json({ error: t("err.photoUnreadable") }, 400);
 		ctx.waitUntil(fillNames(r.stall.id));
 		return json({ slug: r.stall.slug, name: r.stall.name, added: r.added, ...(isAdmin(url) ? { read: r.read, readerError: lastReaderError.value } : {}) });
 	}
@@ -170,7 +210,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const st = await sellerBySlug(mm[1]);
 		if (!st || st.status === "hidden") return html(notFoundPage("stall"), 404);
 		const products = (
-			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','draft','sold_out') ORDER BY id").bind(st.id).all<Product>()
+			// Drafts (no price yet) can't be ordered, so the stall page leaves them out; search still finds the stall by them.
+			await db().prepare("SELECT * FROM products WHERE seller_id = ? AND status IN ('live','sold_out') ORDER BY id").bind(st.id).all<Product>()
 		).results;
 		if (mm[2]) {
 			if (!signedIn(buyer)) return Response.redirect(`${base}/signin?next=${encodeURIComponent(path)}`, 303);
@@ -272,12 +313,13 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === "/api/auth/check" && req.method === "POST") {
 		const { phone } = (await req.json().catch(() => ({}))) as { phone?: string };
 		const r = await accountExists(phone ?? "");
-		return json({ ok: Boolean(r.phone), exists: r.exists });
+		return json({ ok: Boolean(r.phone), exists: r.exists, reset: r.reset ?? false });
 	}
 	if (path === "/api/auth" && req.method === "POST") {
-		const v = (await req.json().catch(() => ({}))) as { phone?: string; pin?: string; name?: string };
-		const r = await signInOrUp({ phone: v.phone ?? "", pin: v.pin ?? "", name: v.name }, buyer);
-		if (!r.ok) return json({ error: { phone: "v.errPhone", pin: "v.errPin", name: "v.errName", wrong: "v.wrong", locked: "v.locked" }[r.error] }, 400);
+		const v = (await req.json().catch(() => ({}))) as { phone?: string; pin?: string; pin2?: string; name?: string };
+		const r = await signInOrUp({ phone: v.phone ?? "", pin: v.pin ?? "", pin2: v.pin2, name: v.name }, buyer);
+		if (!r.ok)
+			return json({ error: { phone: "v.errPhone", pin: "v.errPin", name: "v.errName", wrong: "v.wrong", locked: "v.locked", mismatch: "v.pinMismatch" }[r.error] }, 400);
 		return startSession(json({ ok: true, created: r.created }), r.buyerId);
 	}
 	if (path === "/signout" && req.method === "POST") return endSession(req, Response.redirect(`${base}/`, 303));
@@ -437,14 +479,19 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		}
 		if (sub === "account") {
 			const fd = await req.formData();
-			const name = cleanText(fd.get("name"), 60);
-			const isAr = /[؀-ۿ]/.test(name);
-			if (name)
+			const name = cleanPublic(cleanText(fd.get("name"), 60), 60);
+			const town = cleanPublic(cleanText(fd.get("town"), 60), 40);
+			if (await unsafePublic(name, town)) return back("/account?error=words");
+			const isAr = /[؀-ۿ]/.test(name ?? "");
+			const same = name && (name === s.name || name === s.name_ar);
+			if (name && !same)
+				// The other language is made again from the new name (below), so it never shows the old name.
 				await db()
 					.prepare("UPDATE sellers SET name = ?, name_ar = ?, town = ? WHERE id = ?")
-					.bind(isAr ? null : name, isAr ? name : null, cleanText(fd.get("town"), 60) || null, s.id)
+					.bind(isAr ? null : name, isAr ? name : null, town, s.id)
 					.run();
-			ctx.waitUntil(fillNames(s.id));
+			else await db().prepare("UPDATE sellers SET town = ? WHERE id = ?").bind(town, s.id).run();
+			await fillNames(s.id);
 			return back("/account?saved=1");
 		}
 		if (sub === "send") {
@@ -474,14 +521,17 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		}
 		if (sub === "product") {
 			const fd = await req.formData();
-			const name = cleanText(fd.get("name"), 80);
-			const price = Number(fd.get("price"));
+			const name = cleanPublic(cleanText(fd.get("name"), 80), 80);
+			const priceRaw = String(fd.get("price") ?? "").trim();
+			// No price yet: saved as a draft (not shown to visitors) until the seller adds one. Never live at AED 0.
+			const price = priceRaw === "" ? null : cleanPrice(priceRaw);
 			const unit = String(fd.get("unit") ?? "piece");
-			if (!name || !(price >= 0)) return back("/add");
+			if (!name || (priceRaw !== "" && price === null)) return back("/add?error=invalid");
+			if (await unsafePublic(name)) return back("/add?error=words");
 			const isAr = /[؀-ۿ]/.test(name);
 			await db()
-				.prepare("INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, status) VALUES (?, ?, ?, ?, ?, 'live')")
-				.bind(s.id, isAr ? name : null, isAr ? null : name, (UNITS as readonly string[]).includes(unit) ? unit : "piece", price)
+				.prepare("INSERT INTO products (seller_id, name_ar, name_en, unit, price_aed, status) VALUES (?, ?, ?, ?, ?, ?)")
+				.bind(s.id, isAr ? name : null, isAr ? null : name, (UNITS as readonly string[]).includes(unit) ? unit : "piece", price, price === null ? "draft" : "live")
 				.run();
 			await logEvent("catalogue_update", { via: "web_form" }, s.id);
 			ctx.waitUntil(fillNames(s.id));
@@ -497,28 +547,36 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 				if (mm[5] === "remove") await db().prepare("UPDATE products SET status = 'removed', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
 				if (mm[5] === "edit") {
 					const fd = await req.formData();
-					const ar = cleanText(fd.get("name_ar"), 80) || null;
-					const en = cleanText(fd.get("name_en"), 80) || null;
+					let ar = cleanPublic(cleanText(fd.get("name_ar"), 80), 80);
+					let en = cleanPublic(cleanText(fd.get("name_en"), 80), 80);
+					const old = await db().prepare("SELECT name_ar, name_en FROM products WHERE id = ?").bind(pid).first<{ name_ar: string | null; name_en: string | null }>();
+					// Only one name changed: the other still describes the old product, so make it again from the new one.
+					if (old && en !== old.name_en && ar === old.name_ar) ar = null;
+					else if (old && ar !== old.name_ar && en === old.name_en) en = null;
+					if (await unsafePublic(ar, en)) return back("/add?error=words");
 					const priceRaw = String(fd.get("price") ?? "").trim();
 					const price = priceRaw === "" ? null : Number(priceRaw);
 					const stockRaw = String(fd.get("stock") ?? "").trim();
 					const stock = stockRaw === "" ? null : Math.max(0, Math.floor(Number(stockRaw)));
 					const unit = String(fd.get("unit") ?? "piece");
 					const status = fd.get("status") === "sold_out" ? "sold_out" : "live";
-					if ((ar || en) && (price === null || price >= 0) && (stock === null || Number.isFinite(stock))) {
+					const valid = (ar || en) && (price === null || (Number.isFinite(price) && price > 0 && price <= 50_000)) && (stock === null || Number.isFinite(stock));
+					if (!valid) return back("/add?error=invalid");
+					{
 						await db()
 							.prepare("UPDATE products SET name_ar = ?, name_en = ?, price_aed = ?, unit = ?, stock = ?, status = ?, updated_at = datetime('now') WHERE id = ?")
 							.bind(ar, en, price, (UNITS as readonly string[]).includes(unit) ? unit : "piece", stock, price === null ? "draft" : status, pid)
 							.run();
-						ctx.waitUntil(fillNames(s.id));
+						await fillNames(s.id);
 						await maybeGoLive(s.id, base);
 					}
 					await logEvent("catalogue_update", { via: "web_edit", product_id: pid }, s.id);
 					return back("/add?saved=1");
 				}
 				if (mm[5] === "price") {
-					const price = Number((await req.formData()).get("price"));
-					if (price >= 0)
+					const price = cleanPrice(String((await req.formData()).get("price") ?? "").trim());
+					if (price === null) return back("/add?error=invalid");
+					if (price)
 						await db()
 							.prepare("UPDATE products SET price_aed = ?, unit = COALESCE(unit, 'piece'), status = 'live', updated_at = datetime('now') WHERE id = ?")
 							.bind(price, pid)
@@ -530,7 +588,11 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			return back("/add");
 		}
 		if (mm[2]) {
-			const replies = await handleOrderButton({ sellerId: s.id }, `${mm[2]}:${mm[3]}`, base);
+			const fd = await req.formData().catch(() => null);
+			const totalRaw = String(fd?.get("total") ?? "").trim();
+			const total = totalRaw === "" ? null : cleanPrice(totalRaw);
+			if (totalRaw !== "" && total === null) return back("/orders?error=total");
+			const replies = await handleOrderButton({ sellerId: s.id }, `${mm[2]}:${mm[3]}`, base, { lang: lang() === "ar" ? "ar" : "en", total });
 			for (const r of replies)
 				await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(s.id, r).run();
 			return back("/orders");
@@ -561,13 +623,19 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 			await db()
 				.prepare(
 					`SELECT e.created_at, json_extract(e.data, '$.phone') AS phone, s.name, s.name_ar, s.web_key FROM events e LEFT JOIN sellers s ON s.id = e.seller_id
-					 WHERE e.kind = 'login_help' AND e.created_at > datetime('now', '-3 days') ORDER BY e.id DESC LIMIT 20`,
+					 WHERE e.kind IN ('login_help', 'wa_unreachable', 'guard_pause') AND e.created_at > datetime('now', '-3 days') ORDER BY e.id DESC LIMIT 20`,
 				)
 				.all<{ created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }>()
 		).results;
-		const feedbackHtml = signInHelpPanel(help) + feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
+		const feedbackHtml = feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
 		return html(
-			consolePage(url.searchParams.get("key")!, { orders, messages, feedbackHtml, stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed } }),
+			consolePage(url.searchParams.get("key")!, {
+				orders,
+				messages,
+				helpHtml: signInHelpPanel(help),
+				feedbackHtml,
+				stats: { ...stats, confirmed_orders: money?.orders, aed_to_sellers: money?.aed },
+			}),
 		);
 	}
 
@@ -583,13 +651,40 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const note = String(fd?.get("note") ?? "").trim().slice(0, 300) || null;
 		const totalRaw = String(fd?.get("total") ?? "").trim();
 		const orderId = Number(mm[2]);
-		if (mm[1] === "confirm") await hostConfirm(orderId, totalRaw === "" ? null : Number(totalRaw), note, base);
+		const consoleUrl = `${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`;
+		const total = totalRaw === "" ? null : cleanPrice(totalRaw);
+		if (mm[1] === "confirm" && totalRaw !== "" && total === null) return Response.redirect(`${consoleUrl}&error=total`, 303);
+		if (mm[1] === "confirm" && !(await hostConfirm(orderId, total, note, base))) return Response.redirect(`${consoleUrl}&error=total`, 303);
 		else if (mm[1] === "noanswer") await hostNoAnswer(orderId, note);
 		else {
 			const o = await db().prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<Order>();
 			if (o) await declineOrder(o.seller_id, o.id, note ?? "seller declined on the phone", "host");
 		}
 		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+	}
+
+	// Delivery progress after the courier is booked.
+	mm = m(/^\/seller\/console\/order\/(\d+)\/(shipped|delivered)$/);
+	if (mm && req.method === "POST") {
+		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
+		const from = mm[2] === "shipped" ? ["confirmed", "booked"] : ["confirmed", "booked", "shipped"];
+		const r = await db()
+			.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => "?").join(",")})`)
+			.bind(mm[2], Number(mm[1]), ...from)
+			.run();
+		if (r.meta.changes) await logEvent(`order_${mm[2]}`, { order_id: Number(mm[1]), by: "host" });
+		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+	}
+
+	// A visitor forgot their PIN and a host checked it's them: the next sign-in sets a new PIN, keeping the account.
+	if (path === "/seller/console/buyer/reset-pin" && req.method === "POST") {
+		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
+		const phone = normalisePhone(String((await req.formData()).get("phone") ?? ""));
+		const r = phone
+			? await db().prepare("UPDATE buyers SET pin_hash = 'reset', pin_fails = 0, locked_until = NULL WHERE phone = ? AND pin_hash IS NOT NULL").bind(phone).run()
+			: null;
+		await logEvent("pin_reset", { phone, found: Boolean(r?.meta.changes) });
+		return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}&reset=${r?.meta.changes ? "ok" : "none"}`, 303);
 	}
 
 	if (path === "/seller/console/fill-names" && req.method === "POST") {
@@ -654,6 +749,8 @@ export default {
 		if (url.pathname === "/feedback" && !picked.fromQuery) picked = { lang: "en", fromQuery: false };
 		const sellerArea = url.pathname.startsWith("/seller") || url.pathname.startsWith("/join");
 		const lang: Lang = sellerArea && picked.lang !== "ar" ? "en" : picked.lang;
+		const look = pickTheme(req, url);
+		const preview = look.fromQuery || /(?:^|;\s*)zad_theme=/.test(req.headers.get("cookie") ?? "");
 		return withLang(lang, url, async () => {
 			let res: Response;
 			try {
@@ -663,17 +760,20 @@ export default {
 				res = json({ error: t("err.generic"), detail: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
 			}
 			const ct = res.headers.get("content-type") ?? "";
-			if (picked.fromQuery || ct.startsWith("text/html")) {
+			if (picked.fromQuery || look.fromQuery || ct.startsWith("text/html")) {
 				res = new Response(res.body, res);
 				if (picked.fromQuery) res.headers.append("set-cookie", langCookie(picked.lang));
+				if (look.fromQuery) res.headers.append("set-cookie", themeCookie(look.theme));
 				// Pages differ by language: keep caches from serving one reader's language to another.
 				if (ct.startsWith("text/html")) res.headers.set("vary", "Cookie, Accept-Language");
 			}
 			return res;
-		});
+		}, { theme: look.theme, preview });
 	},
 	async scheduled(_controller, _env, ctx) {
 		await ensureSchema();
 		ctx.waitUntil(expireStaleOrders().then((n) => n && console.log(`expired ${n} unanswered orders`)));
+		ctx.waitUntil(db().prepare("DELETE FROM wa_inbound WHERE created_at < datetime('now', '-2 days')").run());
+		ctx.waitUntil(db().prepare("DELETE FROM wa_seen WHERE created_at < datetime('now', '-3 days')").run());
 	},
 } satisfies ExportedHandler;

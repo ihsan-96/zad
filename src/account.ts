@@ -91,23 +91,29 @@ async function hashPin(phone: string, pin: string) {
 }
 
 /** Whether a number already has an account (decides "enter your PIN" or "create a PIN"). */
-export async function accountExists(rawPhone: string): Promise<{ phone: string | null; exists: boolean }> {
+export async function accountExists(rawPhone: string): Promise<{ phone: string | null; exists: boolean; reset?: boolean }> {
 	const phone = normalisePhone(rawPhone);
 	if (!phone || !/^971\d{8,9}$/.test(phone)) return { phone: null, exists: false };
-	const b = await db().prepare("SELECT id FROM buyers WHERE phone = ? AND pin_hash IS NOT NULL").bind(phone).first();
-	return { phone, exists: Boolean(b) };
+	const b = await db().prepare("SELECT id, pin_hash FROM buyers WHERE phone = ? AND pin_hash IS NOT NULL").bind(phone).first<{ id: number; pin_hash: string }>();
+	return { phone, exists: Boolean(b), reset: b?.pin_hash === "reset" };
 }
 
-export type AuthResult = { ok: true; buyerId: number; created: boolean } | { ok: false; error: "phone" | "pin" | "name" | "wrong" | "locked" };
+export type AuthResult = { ok: true; buyerId: number; created: boolean } | { ok: false; error: "phone" | "pin" | "name" | "wrong" | "locked" | "mismatch" };
 
 /** Signs in, or creates the account. Moves the current anonymous buyer's saves into the account. */
-export async function signInOrUp(v: { phone: string; pin: string; name?: string }, current: Account | null): Promise<AuthResult> {
+export async function signInOrUp(v: { phone: string; pin: string; pin2?: string; name?: string }, current: Account | null, retried = false): Promise<AuthResult> {
 	const phone = normalisePhone(v.phone);
 	if (!phone || !/^971\d{8,9}$/.test(phone)) return { ok: false, error: "phone" };
 	if (!/^\d{4}$/.test(v.pin)) return { ok: false, error: "pin" };
 	let acct = await db().prepare("SELECT * FROM buyers WHERE phone = ? AND pin_hash IS NOT NULL").bind(phone).first<Account>();
 	let created = false;
-	if (acct) {
+	if (acct && acct.pin_hash === "reset") {
+		// The new PIN is typed twice (pin2), so a typo can't become it.
+		if (v.pin2 !== v.pin) return { ok: false, error: "mismatch" };
+		// A host reset this PIN: the PIN typed now becomes the new one, and the account (orders, saves) is kept.
+		await db().prepare("UPDATE buyers SET pin_hash = ?, pin_fails = 0, locked_until = NULL WHERE id = ?").bind(await hashPin(phone, v.pin), acct.id).run();
+		await logEvent("pin_set_after_reset", {}, undefined, acct.id);
+	} else if (acct) {
 		if (acct.locked_until && acct.locked_until > new Date().toISOString()) return { ok: false, error: "locked" };
 		if (acct.pin_hash !== (await hashPin(phone, v.pin))) {
 			const fails = (acct.pin_fails ?? 0) + 1;
@@ -121,14 +127,21 @@ export async function signInOrUp(v: { phone: string; pin: string; name?: string 
 		const name = cleanText(v.name, 60);
 		if (!name) return { ok: false, error: "name" };
 		const pin = await hashPin(phone, v.pin);
-		if (current && !current.pin_hash) {
-			// Turn this browser's anonymous buyer into the account, keeping its saves.
-			await db().prepare("UPDATE buyers SET phone = ?, name = ?, pin_hash = ? WHERE id = ?").bind(phone, name, pin, current.id).run();
-			acct = (await db().prepare("SELECT * FROM buyers WHERE id = ?").bind(current.id).first<Account>())!;
-		} else {
-			const tok = randomToken();
-			await db().prepare("INSERT INTO buyers (token, phone, name, pin_hash) VALUES (?, ?, ?, ?)").bind(tok, phone, name, pin).run();
-			acct = (await db().prepare("SELECT * FROM buyers WHERE token = ?").bind(tok).first<Account>())!;
+		try {
+			if (current && !current.pin_hash) {
+				// Turn this browser's anonymous buyer into the account, keeping its saves.
+				await db().prepare("UPDATE buyers SET phone = ?, name = ?, pin_hash = ? WHERE id = ?").bind(phone, name, pin, current.id).run();
+				acct = (await db().prepare("SELECT * FROM buyers WHERE id = ?").bind(current.id).first<Account>())!;
+			} else {
+				const tok = randomToken();
+				await db().prepare("INSERT INTO buyers (token, phone, name, pin_hash) VALUES (?, ?, ?, ?)").bind(tok, phone, name, pin).run();
+				acct = (await db().prepare("SELECT * FROM buyers WHERE token = ?").bind(tok).first<Account>())!;
+			}
+		} catch (e) {
+			// Two sign-ups for the same number at once (a double tap): the unique index let only one through,
+			// so this one becomes a sign-in to that account, which checks the PIN.
+			if (!retried && /UNIQUE/i.test(String(e))) return signInOrUp(v, current, true);
+			throw e;
 		}
 		created = true;
 		await logEvent("signup", {}, undefined, acct.id);

@@ -18,6 +18,12 @@ export default defineConfig({
 			WA_PHONE_NUMBER_ID: bindings.secret(),
 			WA_VERIFY_TOKEN: bindings.secret(),
 			WA_PIN: bindings.secret(),
+			// Meta app secret: proves webhook posts come from Meta (X-Hub-Signature-256). "none" = not checked.
+			WA_APP_SECRET: bindings.secret(),
+			// "test": Meta's test number, which only answers the phones listed in the app (the site says so and offers it to them).
+			// "live": a real number anyone can message. "off": WhatsApp is not shown. Change with WA_NUMBER when the real number is registered.
+			WA_MODE: bindings.text("test"),
+			WA_NUMBER: bindings.text("15556430741"),
 			// Protects the operator console
 			ADMIN_KEY: bindings.secret(),
 			// Courier (optional until an API key is issued)

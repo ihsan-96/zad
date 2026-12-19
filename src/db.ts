@@ -128,6 +128,27 @@ const UPGRADES = [
 	"ALTER TABLE sellers ADD COLUMN pin_hash TEXT",
 	"ALTER TABLE sellers ADD COLUMN pin_fails INTEGER DEFAULT 0",
 	"ALTER TABLE sellers ADD COLUMN locked_until TEXT",
+	// Every WhatsApp message received, for per-phone rate limits (rows older than 2 days are pruned by the hourly cron).
+	`CREATE TABLE IF NOT EXISTS wa_inbound (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		phone TEXT NOT NULL,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+	"CREATE INDEX IF NOT EXISTS wa_inbound_phone ON wa_inbound(phone, created_at)",
+	// The buyer's contact as given for this order: editing the account later doesn't change past orders.
+	"ALTER TABLE orders ADD COLUMN buyer_name TEXT",
+	"ALTER TABLE orders ADD COLUMN buyer_phone TEXT",
+	"ALTER TABLE orders ADD COLUMN buyer_emirate TEXT",
+	"ALTER TABLE orders ADD COLUMN buyer_address TEXT",
+	// One visitor account per phone number (anonymous buyers have no PIN and may share none).
+	"CREATE UNIQUE INDEX IF NOT EXISTS buyers_phone_account ON buyers(phone) WHERE pin_hash IS NOT NULL",
+	// WhatsApp message ids already handled: Meta retries a webhook it thinks failed, which must not add products twice.
+	`CREATE TABLE IF NOT EXISTS wa_seen (
+		id TEXT PRIMARY KEY,
+		created_at TEXT DEFAULT (datetime('now'))
+	)`,
+	// Sign-in links sent on WhatsApp stop working 10 minutes after they were sent (NULL: a host's link, no expiry).
+	"ALTER TABLE sellers ADD COLUMN web_key_expires TEXT",
 	`CREATE TABLE IF NOT EXISTS seller_sessions (
 		id_hash TEXT PRIMARY KEY,
 		seller_id INTEGER NOT NULL,
@@ -216,6 +237,10 @@ export interface Order {
 	buyer_id: number;
 	items: string;
 	subtotal_aed: number;
+	buyer_name?: string | null;
+	buyer_phone?: string | null;
+	buyer_emirate?: string | null;
+	buyer_address?: string | null;
 	delivery_fee_aed: number;
 	fee_payer: string;
 	pickup_date: string | null;
@@ -289,8 +314,22 @@ export async function logEvent(kind: string, data: Record<string, unknown> = {},
 		.run();
 }
 
+/** Rough Arabic → Latin letters, so a shop link reads "bait-al-tamr" even when the AI transliteration isn't available. */
+const AR_LATIN: Record<string, string> = {
+	ا: "a", أ: "a", إ: "i", آ: "a", ء: "", ئ: "e", ؤ: "o", ب: "b", ت: "t", ث: "th", ج: "j", ح: "h", خ: "kh", د: "d", ذ: "dh",
+	ر: "r", ز: "z", س: "s", ش: "sh", ص: "s", ض: "d", ط: "t", ظ: "z", ع: "a", غ: "gh", ف: "f", ق: "q", ك: "k", ل: "l", م: "m",
+	ن: "n", ه: "h", ة: "a", و: "w", ي: "y", ى: "a", گ: "g", چ: "ch", پ: "p", ڤ: "v",
+};
+export function latinize(s: string): string {
+	return s
+		.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+		.replace(/(^|\s)(لل|ال)/g, (_m, sp, art) => `${sp}${art === "لل" ? "lil-" : "al-"}`) // \b doesn't see Arabic letters
+		.replace(/[\u064B-\u0652\u0640]/g, "") // vowel marks, tatweel
+		.replace(/[\u0600-\u06FF]/g, (c) => AR_LATIN[c] ?? "");
+}
+
 export function slugify(s: string): string {
-	const base = s
+	const base = latinize(s)
 		.toLowerCase()
 		.normalize("NFKD")
 		.replace(/[^a-z0-9]+/g, "-")

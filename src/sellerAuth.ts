@@ -2,6 +2,7 @@
  * Seller accounts: phone number + 4-digit PIN (set at sign-up), and server-side sessions like visitors have.
  * A private link from WhatsApp ("link") or from a host signs the seller in once, then is replaced with a new one,
  * so a link that leaks (browser history, a forwarded message) stops working after it was used.
+ * A link sent on WhatsApp also expires after 10 minutes: having the seller's WhatsApp is the proof of who they are.
  */
 import { env } from "cloudflare:workers";
 import { db, logEvent, normalisePhone, randomToken, type Seller } from "./db.ts";
@@ -60,9 +61,12 @@ export async function endSellerSession(req: Request, res: Response): Promise<Res
 /** Uses a private link once: returns the seller and gives them a fresh link key. */
 export async function useLinkKey(key: string): Promise<SellerAccount | null> {
 	if (!/^[0-9a-f]{24,64}$/.test(key)) return null;
-	const s = await db().prepare("SELECT * FROM sellers WHERE web_key = ? AND status != 'hidden'").bind(key).first<SellerAccount>();
+	const s = await db()
+		.prepare("SELECT * FROM sellers WHERE web_key = ? AND status != 'hidden' AND (web_key_expires IS NULL OR web_key_expires > datetime('now'))")
+		.bind(key)
+		.first<SellerAccount>();
 	if (!s) return null;
-	await db().prepare("UPDATE sellers SET web_key = ? WHERE id = ?").bind(randomToken(16), s.id).run();
+	await db().prepare("UPDATE sellers SET web_key = ?, web_key_expires = NULL WHERE id = ?").bind(randomToken(16), s.id).run();
 	await logEvent("seller_link_used", {}, s.id);
 	return s;
 }

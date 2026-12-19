@@ -20,6 +20,11 @@ export function nextPickupDate(from = new Date()): string {
 const AR_DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
 /** "الخميس 17/12" for 2026-12-17. */
+/** "Tuesday 22 Dec", for sellers who write to Zad in English. */
+export function englishDay(isoDate: string): string {
+	return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
 export function arabicDay(isoDate: string): string {
 	const d = new Date(`${isoDate}T00:00:00Z`);
 	return `${AR_DAYS[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;

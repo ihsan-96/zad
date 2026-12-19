@@ -4,7 +4,7 @@
  * product names translated (تمر خلاص → Khlas dates). Runs in the background after anything that adds names.
  */
 import { agentJson } from "./ai.ts";
-import { cleanText, db, logEvent } from "./db.ts";
+import { cleanText, db, logEvent, slugify } from "./db.ts";
 
 export const hasArabic = (s: string | null | undefined) => /[؀-ۿ]/.test(String(s ?? ""));
 const latinOnly = (s: string) => !hasArabic(s) && /[A-Za-z]/.test(s);
@@ -43,7 +43,7 @@ async function ask(items: Item[]): Promise<Map<string, { en: string | null; ar: 
 
 /** Fills the missing language for one seller's shop name and products. Safe to call often: it only asks for what is missing. */
 export async function fillNames(sellerId: number) {
-	const s = await db().prepare("SELECT id, name, name_ar FROM sellers WHERE id = ?").bind(sellerId).first<{ id: number; name: string | null; name_ar: string | null }>();
+	const s = await db().prepare("SELECT id, name, name_ar, slug FROM sellers WHERE id = ?").bind(sellerId).first<{ id: number; name: string | null; name_ar: string | null; slug: string | null }>();
 	if (!s) return;
 	const items: Item[] = [];
 	// "name" holds the English name; older rows may hold Arabic there.
@@ -79,6 +79,18 @@ export async function fillNames(sellerId: number) {
 			.prepare("UPDATE sellers SET name = ?, name_ar = ? WHERE id = ?")
 			.bind(shopEn ?? shop.en ?? s.name, shopAr ?? shop.ar ?? s.name_ar, sellerId)
 			.run();
+		// The link was made from the rough letter-by-letter fallback ("byt-al-tmr") or is just "shop": now that the AI's
+		// transliteration exists, use it ("bait-al-tamr"), but only before the first order, when no link is out yet.
+		const en = !shopEn ? shop.en : null;
+		const fallback = !s.slug || /^shop(-\d+)?$/.test(s.slug) || (shopAr && s.slug.startsWith(slugify(shopAr)));
+		if (en && fallback) {
+			const orders = await db().prepare("SELECT 1 FROM orders WHERE seller_id = ? LIMIT 1").bind(sellerId).first();
+			if (!orders) {
+				const base = slugify(en);
+				const taken = await db().prepare("SELECT id FROM sellers WHERE slug = ? AND id != ?").bind(base, sellerId).first();
+				await db().prepare("UPDATE sellers SET slug = ? WHERE id = ?").bind(taken ? `${base}-${sellerId}` : base, sellerId).run();
+			}
+		}
 	}
 	for (const p of products) {
 		const g = got.get(`p${p.id}`);
