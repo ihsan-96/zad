@@ -783,7 +783,7 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			if (!r.meta.changes) return null;
 			const waiting = await pendingOrders(sellerId);
 			const tail = waiting.length
-				? L(lang, `\nعندك ${waiting.length} طلب ينتظر ردك (${waiting.map((o) => o.ref).join("، ")}): رد على كل واحد بـ «تمام» أو «لا» قبل ما تسافر، وإلا ينغلق تلقائياً بعد 24 ساعة بدون ما ينخصم من الزبون شي.`, `\nYou have ${waiting.length} order(s) waiting (${waiting.map((o) => o.ref).join(", ")}): answer each with "ok" or "no" before you go; otherwise it closes by itself after 24 hours and the customer isn't charged.`)
+				? L(lang, `\nعندك ${waiting.length} طلب ينتظر ردك (${waiting.map((o) => o.ref).join("، ")}): رد على كل واحد بـ «تمام» أو «لا»، وإلا ينغلق تلقائياً بعد 24 ساعة بدون ما ينخصم من الزبون شي.`, `\nYou have ${waiting.length} order(s) waiting (${waiting.map((o) => o.ref).join(", ")}): answer each with "ok" or "no"; otherwise it closes by itself after 24 hours and the customer isn't charged.`)
 				: "";
 			return { final: L(lang, "وقفت محلك مؤقتاً: ما يظهر للزوار وما يوصلك طلبات جديدة، وكل شي محفوظ. اكتب «رجعت» لما ترجع ويفتح محلك.", "Your shop is paused: visitors can't see it and no new orders come in; everything is kept. Type \"I'm back\" when you return and it opens again.") + tail };
 		}
