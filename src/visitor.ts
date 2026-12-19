@@ -219,7 +219,8 @@ export async function placeOrder(req: OrderRequest, baseUrl: string) {
 	).results;
 	const items: OrderItem[] = [];
 	for (const it of req.items ?? []) {
-		const p = products.find((x) => x.id === Number(it.product_id));
+		// Only what the stall sells right now: live, with a price (not sold out, removed, or a draft without a price).
+		const p = products.find((x) => x.id === Number(it.product_id) && x.status === "live" && (x.price_aed ?? 0) > 0);
 		const qty = Math.max(0, Math.min(99, Number(it.qty) || 0));
 		if (!p || !qty) continue;
 		items.push({ product_id: p.id, name: p.name_ar ?? p.name_en ?? "item", qty, unit: p.unit, price_aed: p.price_aed ?? 0 });

@@ -221,7 +221,8 @@ export function checkoutScreen(o: { buyer: Account; s: Seller; products: Product
 	const fee = deliveryFeeAed();
 	const sellerPays = s.fee_payer === "seller";
 	const b = o.buyer;
-	const prods = Object.fromEntries(o.products.filter((p) => p.price_aed && p.status === "live").map((p) => [p.id, { n: productName(p)[0], p: p.price_aed }]));
+	// Every product the stall shows; "a" = can be ordered now. A cart from "Same again" may hold something sold out since.
+	const prods = Object.fromEntries(o.products.map((p) => [p.id, { n: productName(p)[0], p: p.price_aed ?? 0, a: p.status === "live" && (p.price_aed ?? 0) > 0 }]));
 	return screen(
 		`${t("co.title")} · Zad`,
 		`<form id="co" novalidate>
@@ -244,7 +245,8 @@ export function checkoutScreen(o: { buyer: Account; s: Seller; products: Product
 const SLUG=${JSON.stringify(s.slug)},P=${JSON.stringify(prods)},FEE=${sellerPays ? 0 : fee},ZERO=${JSON.stringify(aed(0))};
 const fmt=n=>ZERO.replace('0',Number(n).toLocaleString('en-US',{maximumFractionDigits:2}));
 const cart=JSON.parse(sessionStorage.getItem('zadCart:'+SLUG)||'{}');let sub=0,html='';
-for(const id in cart){if(!P[id]||!cart[id])continue;sub+=cart[id]*P[id].p;html+='<div class="kv"><span dir="auto">'+cart[id]+' × '+P[id].n.replace(/</g,'&lt;')+'</span><span class="num">'+fmt(cart[id]*P[id].p)+'</span></div>'}
+const SOLD=${JSON.stringify(t("stall.soldOut"))};
+for(const id in cart){if(!P[id]||!cart[id])continue;if(!P[id].a){html+='<div class="kv muted"><span dir="auto"><s>'+cart[id]+' × '+P[id].n.replace(/</g,'&lt;')+'</s></span><span>'+SOLD+'</span></div>';continue}sub+=cart[id]*P[id].p;html+='<div class="kv"><span dir="auto">'+cart[id]+' × '+P[id].n.replace(/</g,'&lt;')+'</span><span class="num">'+fmt(cart[id]*P[id].p)+'</span></div>'}
 const ASK=new URLSearchParams(location.search).get('ask')==='1';
 if(!sub&&!ASK)location.replace('/s/'+SLUG);
 if(ASK&&!sub){html='<p class="small muted">'+tr('stall.noProductsBody')+'</p>';const n=document.getElementById('note');n.required=true;const l=n.closest('.f').querySelector('label');l.textContent=tr('co.askWhat');document.querySelector('a[href="/s/'+SLUG+'"].small')?.remove()}
@@ -253,7 +255,7 @@ document.getElementById('lines').innerHTML=html;document.getElementById('sub').t
 if(ASK&&!sub){document.getElementById('sub').closest('.kv').remove();document.getElementById('tot').closest('.kv').remove();const pt=document.getElementById('pT');pt.textContent=tr('stall.priceOnRequest');pt.style.fontFamily='inherit'}
 document.getElementById('place').onclick=async()=>{const f=document.getElementById('co');const bad=[...f.querySelectorAll('[required]')].find(x=>!x.value.trim());if(bad){bad.focus();bad.reportValidity&&bad.reportValidity();return}
 const b=document.getElementById('place');busy(b,true);
-const items=Object.keys(cart).filter(id=>P[id]&&cart[id]>0).map(id=>({product_id:+id,qty:cart[id]}));
+const items=Object.keys(cart).filter(id=>P[id]&&P[id].a&&cart[id]>0).map(id=>({product_id:+id,qty:cart[id]}));
 const r=await fetch('/api/order',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({slug:SLUG,items,note:f.note.value,name:f.name.value,emirate:f.emirate.value,address:f.address.value,consent_updates:f.consent.checked})}).then(r=>r.json()).catch(()=>({error:tr('co.failed')}));
 if(r.signin){if(window.openAuth){busy(b,false);openAuth(location.pathname)}else location.href='/signin?next='+encodeURIComponent(location.pathname);return}
 if(r.error){busy(b,false);toast(r.error);return}
