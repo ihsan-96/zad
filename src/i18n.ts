@@ -28,10 +28,17 @@ export const isLang = (v: unknown): v is Lang => typeof v === "string" && v in L
 interface Ctx {
 	lang: Lang;
 	url: URL;
+	/** Design look (see theme.ts) and whether the visitor is previewing one. */
+	theme?: string;
+	preview?: boolean;
 }
 const store = new AsyncLocalStorage<Ctx>();
 
-export const withLang = <T>(lang: Lang, url: URL, fn: () => T): T => store.run({ lang, url }, fn);
+export const withLang = <T>(lang: Lang, url: URL, fn: () => T, look?: { theme: string; preview: boolean }): T => store.run({ lang, url, ...look }, fn);
+export const getTheme = () => store.getStore()?.theme ?? "art";
+export const isPreview = () => Boolean(store.getStore()?.preview);
+/** A query parameter of the current request (for messages a redirect carries, such as ?error=). */
+export const queryParam = (k: string) => store.getStore()?.url.searchParams.get(k) ?? null;
 export const lang = (): Lang => store.getStore()?.lang ?? "en";
 export const dir = () => LANGS[lang()].dir;
 export const locale = () => LANGS[lang()].locale;
