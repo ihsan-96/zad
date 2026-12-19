@@ -29,7 +29,7 @@ export function appFrame(pageTitle: string, body: string, o: FrameOpts) {
 		? `<header class="appbar"><div class="appbar-in">
 <a class="ib" href="${esc(o.back)}" data-back aria-label="${esc(t("v.back"))}">${icon("arrowLeft", 22, "flip")}</a>
 <div class="appbar-title">${o.title ?? ""}</div>
-<div class="appbar-act">${o.actions ?? ""}${o.area === "seller" ? lang : ""}</div></div></header>`
+<div class="appbar-act">${o.actions ?? ""}${lang}</div></div></header>`
 		: `<header class="appbar"><div class="appbar-in">
 <a class="logo" href="${esc(o.home ?? "/")}"><span class="logo-mark" aria-hidden="true">ز</span><span class="logo-txt">${t("v.brand")}<small>${esc(o.brandSub ?? t("v.brandSub"))}</small></span></a>
 <div class="appbar-act">${o.actions ?? ""}${lang}</div></div></header>`;
@@ -155,12 +155,23 @@ body[data-action]{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 .ocard .sub{font-size:13px;color:var(--text-2);margin-top:3px}
 .linkrow{display:flex;align-items:center;gap:12px;padding:15px 16px;border-top:1px solid var(--border);color:var(--text);text-decoration:none;font-size:15px;background:none;border-left:0;border-right:0;border-bottom:0;width:100%;font:inherit;cursor:pointer;text-align:start}
 .linkrow:first-child{border-top:0}
-.linkrow .i:last-child{margin-inline-start:auto;color:var(--text-3)}
+.linkrow>.i:last-child:not(:first-child){margin-inline-start:auto;color:var(--text-3)}
+.rows>form>.linkrow{border-top:1px solid var(--border)}.rows>form:first-child>.linkrow{border-top:0}
 .addstall{margin-top:22px;text-align:center}
 .addstall>summary{list-style:none;display:inline-flex}.addstall>summary::-webkit-details-marker{display:none}
 .addstall[open]>summary{display:none}
 .track{margin-top:6px}
 .btn[disabled]{opacity:.45;pointer-events:none}
+/* Tap targets: 40px minimum on the busiest controls, 44px on touch screens. */
+.cat{height:40px}.prow .add .plus{height:40px!important}.sfield .go{width:44px;height:44px}
+@media (pointer:coarse){.cat{height:44px}.prow .add .plus{height:44px!important}.prow .qbox button{width:44px!important;height:44px!important}}
+.hello{font-size:21px;line-height:1.3;font-weight:600;letter-spacing:-.01em;margin:18px 2px 0}
+.hello+.intro{margin-top:10px}
+/* Malayalam words are long: smaller labels so the order tracker and tab bar don't collide. */
+html[lang=ml] .track li{font-size:10.5px;overflow-wrap:anywhere}
+html[lang=ml] body[data-app] .tabbar a{font-size:10.5px}
+.app-main .btn-block{white-space:normal;text-align:center;height:auto;min-height:var(--h);padding-block:8px;line-height:1.3}
+.app-main>div[style*="display:grid"]{grid-template-columns:minmax(0,1fr)}
 [dir=ltr] .fwd{transform:scaleX(-1)}
 </style>`;
 

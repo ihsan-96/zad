@@ -4,7 +4,8 @@
  */
 import { appFrame } from "./appFrame.ts";
 import { t } from "./i18n.ts";
-import { alert, esc, icon } from "./ui.ts";
+import { alert, badge, esc, icon, waMode, waNumber } from "./ui.ts";
+import { whatsappConfigured } from "./whatsapp.ts";
 
 export const TOWNS = ["Liwa", "Mezaira'a", "Madinat Zayed", "Ghayathi", "Ruwais", "Sila", "other"] as const;
 export const SELLS = ["dates", "honey", "food", "perfume", "crafts", "clothes", "livestock", "other"] as const;
@@ -45,7 +46,7 @@ export function joinPage(signedInShop: boolean) {
 </ul>
 <section class="card ask"><h2>${esc(t("join.q"))}</h2><p class="small muted" style="margin-top:6px">${esc(t("join.free"))}</p>
 <a class="btn btn-ghost btn-block" href="/join/later" style="margin-top:12px">${esc(t("join.no"))}</a></section>
-${signedInShop ? "" : `<p class="small muted" style="text-align:center;margin-top:16px">${esc(t("login.have"))} <a href="/seller/login"><b>${esc(t("login.signIn"))}</b></a></p>`}`,
+${signedInShop ? "" : `<p class="small muted" style="text-align:center;margin-top:16px">${esc(t("login.have"))} <a href="/seller/login" style="display:inline-flex;align-items:center;min-height:44px;padding:0 6px"><b>${esc(t("login.signIn"))}</b></a></p>`}`,
 		{ bottom: `<a class="btn btn-primary" href="/join/shop">${esc(t("join.yes"))}</a>` },
 	);
 }
@@ -141,6 +142,13 @@ ${error ? `<div style="margin-top:12px">${alert(error, "danger")}</div>` : ""}
 <div class="f"><label class="label" for="phone">${esc(t("join.phone"))}</label><input class="input" id="phone" name="phone" type="tel" inputmode="tel" required maxlength="20" dir="ltr" autocomplete="tel" value="${esc(phone)}" placeholder="05X XXX XXXX"${phone ? "" : " autofocus"}></div>
 <div class="f"><label class="label" for="pin">${esc(t("v.enterPin"))}</label><input class="input pin" id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{4}" maxlength="4" dir="ltr" required${phone ? " autofocus" : ""}></div>
 </form>
+<section class="card small">${
+			waMode() !== "off" && whatsappConfigured()
+				? `<a class="btn btn-success btn-block" href="https://wa.me/${waNumber()}?text=${encodeURIComponent(t("login.waText"))}" target="_blank" rel="noopener">${icon("message", 16)}${esc(t("login.wa"))}</a><p class="muted" style="margin-top:8px">${esc(t("login.waHint"))}</p>${
+						waMode() === "test" ? `<p class="faint" style="margin-top:6px">${badge(esc(t("sel.waTest")), "warning")} ${esc(t("sel.waTestNote"))}</p>` : ""
+					}`
+				: `<button class="btn btn-secondary btn-block" type="button" disabled aria-disabled="true">${icon("message", 16)}${esc(t("login.wa"))}</button><div style="margin-top:8px;text-align:center">${badge(esc(t("common.soon")), "info")}</div>`
+		}</section>
 <section class="card small"><b>${esc(t("login.forgot"))}</b><p class="muted" style="margin-top:4px">${esc(t("login.forgotBody"))}</p>
 <form method="post" action="/seller/login/help" style="margin-top:10px"><input type="hidden" name="phone" id="helpPhone" value="${esc(phone)}"><button class="btn btn-secondary btn-block">${icon("phone", 16)}${esc(t("login.callMe"))}</button></form></section>
 <p class="small muted" style="text-align:center;margin-top:16px">${esc(t("login.new"))} <a href="/join"><b>${esc(t("login.create"))}</b></a></p>

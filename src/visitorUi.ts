@@ -7,9 +7,10 @@ import type { Account } from "./account.ts";
 import { orderCode, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { deliveryFeeAed } from "./delivery.ts";
 import { appFrame } from "./appFrame.ts";
-import { t } from "./i18n.ts";
+import { isRtl, t } from "./i18n.ts";
 import { EMIRATES, names, priceLine, productName, statusBadge, statusLong, track, txt } from "./pages.ts";
 import { aed, alert, badge, day, esc, icon, monogram, when, type Tab } from "./ui.ts";
+import { stamp } from "./theme.ts";
 
 export type VTab = "find" | "saved" | "orders" | "account";
 
@@ -123,11 +124,13 @@ export function findScreen(o: {
 <div class="cats" role="group" aria-label="${esc(t("v.cats"))}">${CATS.map(([k, re]) => `<button type="button" class="cat" data-re="${esc(re)}" aria-pressed="false">${esc(t(`sells.${k}`))}</button>`).join("")}</div>
 </form>
 <div id="answer" class="answer hidden" aria-live="polite"></div>
+<h1 class="hello" id="hello">${esc(t("home.h1"))}</h1>
 <div class="intro" id="intro"><div><b>${esc(t("v.atFest"))}</b>${esc(t("v.atFestBody"))}</div><div><b>${esc(t("v.atHome"))}</b>${esc(t("v.atHomeBody"))}</div></div>
 <div class="sect"><h2>${esc(t("home.stalls"))} <span class="count" id="count">${o.stalls.length}</span></h2></div>
 ${list}
 <details class="addstall" id="addStall"><summary class="btn btn-ghost">${icon("camera", 18)}${esc(t("spot.open"))}</summary>
 <div style="text-align:start;margin-top:10px">${o.spotForm}</div></details>
+<p class="small" style="text-align:center;margin-top:10px"><a href="/join" style="display:inline-flex;align-items:center;gap:6px;min-height:44px">${icon("store", 16)}${esc(t("nav.sellers"))}</a></p>
 ${SAVE_JS}
 <script>
 const HINTS=tr('v.hints').split('|');let hi=0;const qq=document.getElementById('q');setInterval(()=>{if(document.activeElement===qq||qq.value)return;hi=(hi+1)%HINTS.length;qq.placeholder=HINTS[hi]},2800);
@@ -138,7 +141,7 @@ q.addEventListener('input',()=>{only=null;ans.classList.add('hidden');apply()});
 document.querySelectorAll('.cat').forEach(c=>c.onclick=()=>{const on=c.getAttribute('aria-pressed')!=='true';document.querySelectorAll('.cat').forEach(x=>x.setAttribute('aria-pressed','false'));c.setAttribute('aria-pressed',on);cat=on?c.dataset.re:null;apply()});
 document.getElementById('ask').onsubmit=async e=>{e.preventDefault();const v=q.value.trim();if(!v)return;const b=e.target.querySelector('.go');busy(b,true);q.blur();
 const r=await fetch('/api/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:v})}).then(r=>r.json()).catch(()=>({}));busy(b,false);
-ans.classList.remove('hidden');ans.classList.toggle('err',!r.answer);ans.textContent=r.answer||tr('home.searchDown');only=r.slugs&&r.slugs.length?r.slugs:null;apply();document.getElementById('intro').classList.add('hidden')};
+ans.classList.remove('hidden');ans.classList.toggle('err',!r.answer);ans.textContent=r.answer||tr('home.searchDown');only=r.slugs&&r.slugs.length?r.slugs:null;apply();document.getElementById('intro').classList.add('hidden');document.getElementById('hello').classList.add('hidden')};
 document.querySelectorAll('a[href="#addStall"]').forEach(a=>a.onclick=()=>{document.getElementById('addStall').open=true});
 </script>`,
 		{ tab: "find", buyer: o.buyer, strings: ["v.hints", "home.searchDown", "spot.reading", "spot.failed", "spot.btn", "spot.added", "spot.theStall", "spot.drop"], description: t("shell.desc") },
@@ -168,7 +171,7 @@ ${
 	return screen(
 		`${title} · Zad`,
 		`<section class="hero-s">${o.photos[0] ? `<img class="cover" src="/media/${esc(o.photos[0])}" alt="${esc(t("stall.photoAlt"))}">` : `<div class="band"></div>`}
-<div class="in">${o.photos[0] ? "" : monogram(title, "lg")}
+<div class="in">${stamp()}${o.photos[0] ? "" : monogram(title, "lg")}
 <h1>${txt(title)}</h1>${alt ? `<div class="alt">${txt(alt)}</div>` : ""}
 <div class="meta">${s.town ? `<span>${icon("pin", 14)}<bdi>${esc(s.town)}</bdi></span>` : ""}${s.zone ? `<span>${icon("grid", 14)}<bdi>${esc(s.zone)}</bdi></span>` : ""}${
 			s.source === "demo" ? badge(esc(t("badge.demo")), "warning") : s.claimed ? badge(esc(t("badge.onZad")), "success") : badge(esc(t("badge.byVisitors")), "neutral")
@@ -185,9 +188,12 @@ ${!s.claimed && live.length && s.source !== "demo" ? `<div style="margin-top:12p
 ${SAVE_JS}
 <script>
 const KEY='zadCart:'+${JSON.stringify(s.slug)},cart=JSON.parse(sessionStorage.getItem(KEY)||'{}'),ZERO=${JSON.stringify(aed(0))};
+// No product can be ordered yet (none priced or all sold out): Continue still works, as a request the seller answers with a price.
+const ASK=!document.querySelector('.add');if(ASK){const g=document.getElementById('go');g.href+='?ask=1';if(g.dataset.next)g.dataset.next+='?ask=1'}
 const fmt=n=>ZERO.replace('0',Number(n).toLocaleString('en-US',{maximumFractionDigits:2}));
 function render(){let n=0,sum=0;document.querySelectorAll('.add').forEach(a=>{const q=cart[a.dataset.id]||0;a.classList.toggle('has',q>0);a.querySelector('output').textContent=q;n+=q;sum+=q*Number(a.dataset.price)});
-document.getElementById('cN').textContent=tr('co.items',{n});document.getElementById('cT').textContent=fmt(sum);document.getElementById('go').toggleAttribute('disabled',n===0);sessionStorage.setItem(KEY,JSON.stringify(cart))}
+const go=document.getElementById('go');if(ASK){document.getElementById('cN').textContent=tr('stall.noProductsBody');document.getElementById('cT').textContent='';go.removeAttribute('disabled');return}
+document.getElementById('cN').textContent=tr('co.items',{n});document.getElementById('cT').textContent=fmt(sum);go.toggleAttribute('disabled',n===0);sessionStorage.setItem(KEY,JSON.stringify(cart))}
 document.querySelectorAll('.add').forEach(a=>{const id=a.dataset.id;a.querySelector('.plus').onclick=()=>{cart[id]=1;render()};a.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{cart[id]=Math.max(0,Math.min(99,(cart[id]||0)+Number(b.dataset.d)));if(!cart[id])delete cart[id];render()})});
 document.getElementById('share').onclick=async()=>{const url=location.origin+'/s/'+${JSON.stringify(s.slug)};if(navigator.share){try{await navigator.share({title:document.title,url})}catch(e){}}else{await navigator.clipboard.writeText(url).catch(()=>{});toast(tr('stall.copied'))}};
 render();
@@ -199,7 +205,7 @@ render();
 			title: txt(title),
 			actions: `<button type="button" class="ib" id="share" aria-label="${esc(t("stall.share"))}">${icon("share", 20)}</button>${heartBtn(s.slug, o.saved)}`,
 			bottom: `<div class="sum"><small id="cN"></small><b id="cT">${aed(0)}</b></div><a class="btn btn-primary" id="go" href="/s/${esc(s.slug)}/checkout"${signedIn(o.buyer) ? "" : ` data-auth data-next="/s/${esc(s.slug)}/checkout"`} disabled>${esc(t("v.continue"))}</a>`,
-			strings: ["co.items"],
+			strings: ["co.items", "stall.noProductsBody"],
 		},
 	);
 }
@@ -226,7 +232,7 @@ export function checkoutScreen(o: { buyer: Account; s: Seller; products: Product
 <div class="f"><label class="label" for="emirate">${esc(t("co.emirate"))}</label><select class="select" id="emirate" name="emirate" required><option value="">${esc(t("co.select"))}</option>${EMIRATES.map(([v, k]) => `<option value="${esc(v)}"${b.emirate === v ? " selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
 <div class="f"><label class="label" for="address">${esc(t("co.address"))}</label><input class="input" id="address" name="address" autocomplete="street-address" dir="auto" placeholder="${esc(t("co.addressPh"))}" required value="${esc(b.address ?? "")}"></div>
 <div class="f"><label class="label" for="note">${esc(t("co.note"))} <span class="opt">${esc(t("common.optional"))}</span></label><textarea class="textarea" id="note" name="note" rows="2" dir="auto" placeholder="${esc(t("co.notePh"))}"></textarea></div>
-<p class="small muted" style="margin-top:12px">${icon("phone", 14)} ${esc(t("v.callOn", { phone: `+${b.phone ?? ""}` }))}</p>
+<p class="small muted" style="margin-top:12px">${icon("phone", 14)} ${esc(t("v.callOn", { phone: "\u0001" })).replace("\u0001", `<bdi dir="ltr">+${esc(b.phone ?? "")}</bdi>`)}</p>
 <label class="check" style="margin-top:12px"><input type="checkbox" name="consent"${b.consent_updates ? " checked" : ""}> ${esc(t("co.consent"))}</label>
 </section>
 <p class="small muted" style="margin-top:12px">${icon("wallet", 14)} ${esc(t("co.payDirect"))}</p>
@@ -236,8 +242,12 @@ const SLUG=${JSON.stringify(s.slug)},P=${JSON.stringify(prods)},FEE=${sellerPays
 const fmt=n=>ZERO.replace('0',Number(n).toLocaleString('en-US',{maximumFractionDigits:2}));
 const cart=JSON.parse(sessionStorage.getItem('zadCart:'+SLUG)||'{}');let sub=0,html='';
 for(const id in cart){if(!P[id]||!cart[id])continue;sub+=cart[id]*P[id].p;html+='<div class="kv"><span dir="auto">'+cart[id]+' × '+P[id].n.replace(/</g,'&lt;')+'</span><span class="num">'+fmt(cart[id]*P[id].p)+'</span></div>'}
-if(!sub)location.replace('/s/'+SLUG);
+const ASK=new URLSearchParams(location.search).get('ask')==='1';
+if(!sub&&!ASK)location.replace('/s/'+SLUG);
+if(ASK&&!sub){html='<p class="small muted">'+tr('stall.noProductsBody')+'</p>';const n=document.getElementById('note');n.required=true;const l=n.closest('.f').querySelector('label');l.textContent=tr('co.askWhat');document.querySelector('a[href="/s/'+SLUG+'"].small')?.remove()}
 document.getElementById('lines').innerHTML=html;document.getElementById('sub').textContent=fmt(sub);document.getElementById('tot').textContent=fmt(sub+FEE);document.getElementById('pT').textContent=fmt(sub+FEE);
+// A request without prices: no totals yet, the seller replies with a price.
+if(ASK&&!sub){document.getElementById('sub').closest('.kv').remove();document.getElementById('tot').closest('.kv').remove();const pt=document.getElementById('pT');pt.textContent=tr('stall.priceOnRequest');pt.style.fontFamily='inherit'}
 document.getElementById('place').onclick=async()=>{const f=document.getElementById('co');const bad=[...f.querySelectorAll('[required]')].find(x=>!x.value.trim());if(bad){bad.focus();bad.reportValidity&&bad.reportValidity();return}
 const b=document.getElementById('place');busy(b,true);
 const items=Object.keys(cart).filter(id=>P[id]&&cart[id]>0).map(id=>({product_id:+id,qty:cart[id]}));
@@ -252,7 +262,7 @@ sessionStorage.removeItem('zadCart:'+SLUG);location.replace(r.link)};
 			back: `/s/${s.slug}`,
 			title: `${esc(t("co.title"))} · ${txt(title)}`,
 			bottom: `<div class="sum"><small>${esc(t("co.estTotal"))}</small><b id="pT">${aed(0)}</b></div><button type="button" class="btn btn-primary" id="place"><span class="spin"></span><span class="t">${esc(t("v.place"))}</span></button>`,
-			strings: ["co.failed"],
+			strings: ["co.failed", "stall.noProductsBody", "stall.priceOnRequest", "co.askWhat"],
 		},
 	);
 }
@@ -280,23 +290,24 @@ function authBlock(next: string | null) {
 <p class="small muted" style="margin-top:10px;text-align:center">${esc(t("v.signinWhy"))}</p>
 </form>
 <script>
-(()=>{let NEXT=${JSON.stringify(next)};const f=document.getElementById('auth'),btn=document.getElementById('authGo'),err=document.getElementById('err');let step='phone',exists=false;
+(()=>{let NEXT=${JSON.stringify(next)};const f=document.getElementById('auth'),btn=document.getElementById('authGo'),err=document.getElementById('err');let step='phone',exists=false,fresh=true;
 window.zadAuthNext=v=>{NEXT=v};
 function showErr(m){err.innerHTML=${JSON.stringify(alert("<span></span>", "danger"))};err.querySelector('span').textContent=m;err.classList.remove('hidden')}
 async function go(){err.classList.add('hidden');
 if(step==='phone'){const ph=f.phone.value.trim();if(!ph){f.phone.focus();return}busy(btn,true);
 const r=await fetch('/api/auth/check',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:ph})}).then(r=>r.json()).catch(()=>({}));busy(btn,false);
-if(!r.ok){showErr(tr('v.errPhone'));return}exists=r.exists;step='pin';document.getElementById('stPin').classList.remove('hidden');f.phone.readOnly=true;
-document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('pin2F').classList.toggle('hidden',exists);f.pin.autocomplete=exists?'current-password':'new-password';
-document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');document.getElementById('pinL').textContent=tr(exists?'v.enterPin':'v.createPin');document.getElementById('pinHint').textContent=tr(exists?'v.pinForgot':'v.pinRemember');
+if(!r.ok){showErr(tr('v.errPhone'));return}exists=r.exists;fresh=!exists||!!r.reset;step='pin';document.getElementById('stPin').classList.remove('hidden');f.phone.readOnly=true;
+// fresh: a new account, or one whose PIN the host reset: choose a PIN and type it twice.
+document.getElementById('nameF').classList.toggle('hidden',exists);document.getElementById('pin2F').classList.toggle('hidden',!fresh);f.pin.autocomplete=fresh?'new-password':'current-password';
+document.getElementById('who').textContent=tr(exists?'v.welcomeBack':'v.newHere');document.getElementById('pinL').textContent=tr(fresh?'v.createPin':'v.enterPin');document.getElementById('pinHint').textContent=tr(fresh?'v.pinRemember':'v.pinForgot');
 btn.querySelector('.t').textContent=tr(exists?'v.signin':'v.createAcc');(exists?f.pin:f.name).focus();return}
 const pin=f.pin.value.trim();if(!/^\\d{4}$/.test(pin)){showErr(tr('v.errPin'));f.pin.focus();return}if(!exists&&!f.name.value.trim()){f.name.focus();return}
-if(!exists&&f.pin2.value!==pin){if(f.pin2.value.length===4){showErr(tr('v.pinMismatch'));f.pin2.value=''}f.pin2.focus();return}
-busy(btn,true);const r=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:f.phone.value,pin,name:f.name.value})}).then(r=>r.json()).catch(()=>({error:'v.errGeneric'}));
+if(fresh&&f.pin2.value!==pin){if(f.pin2.value.length===4){showErr(tr('v.pinMismatch'));f.pin2.value=''}f.pin2.focus();return}
+busy(btn,true);const r=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone:f.phone.value,pin,pin2:f.pin2.value,name:f.name.value})}).then(r=>r.json()).catch(()=>({error:'v.errGeneric'}));
 if(r.ok){if(!NEXT)location.reload();else if(document.getElementById('authSheet'))location.href=NEXT;else location.replace(NEXT);return}busy(btn,false);showErr(tr(r.error||'v.errGeneric'))}
 f.onsubmit=e=>{e.preventDefault();go()};
-f.pin.addEventListener('input',()=>{f.pin.value=f.pin.value.replace(/\\D/g,'').slice(0,4);if(f.pin.value.length===4){if(exists)go();else f.pin2.focus()}});
-f.pin2.addEventListener('input',()=>{f.pin2.value=f.pin2.value.replace(/\\D/g,'').slice(0,4);if(f.pin2.value.length===4&&f.name.value.trim())go()});
+f.pin.addEventListener('input',()=>{f.pin.value=f.pin.value.replace(/\\D/g,'').slice(0,4);if(f.pin.value.length===4){if(!fresh)go();else f.pin2.focus()}});
+f.pin2.addEventListener('input',()=>{f.pin2.value=f.pin2.value.replace(/\\D/g,'').slice(0,4);if(f.pin2.value.length===4&&(exists||f.name.value.trim()))go()});
 document.getElementById('change').onclick=()=>{step='phone';f.phone.readOnly=false;document.getElementById('stPin').classList.add('hidden');f.pin.value='';f.pin2.value='';btn.querySelector('.t').textContent=tr('v.continue');f.phone.focus()};
 })();
 </script>`;
@@ -361,8 +372,8 @@ ${
 					const items = (JSON.parse(x.items) as OrderItem[]).filter((i) => i.product_id > 0);
 					const label = (i: OrderItem) => o.itemNames.get(i.product_id) ?? i.name;
 					return `<a class="ocard" href="/o/${esc(orderCode(x))}"><div class="top"><span class="nm">${txt(names(x.name, x.name_ar)[0])}</span>${statusBadge(x.status)}</div>
-<div class="sub">${esc(orderCode(x))} · ${when(x.created_at, false)} · ${aed(x.subtotal_aed)}</div>
-<div class="sub" dir="auto">${esc(items.map((i) => `${i.qty} × ${label(i)}`).join(", "))}</div></a>`;
+<div class="sub"><bdi dir="ltr">${esc(orderCode(x))}</bdi> · ${when(x.created_at, false)} · ${x.subtotal_aed > 0 ? aed(x.subtotal_aed + (x.fee_payer === "seller" ? 0 : x.delivery_fee_aed)) : esc(t("stall.priceOnRequest"))}</div>
+<div class="sub" dir="auto">${esc(items.map((i) => `${i.qty} × ${label(i)}`).join(isRtl() ? "، " : ", "))}</div></a>`;
 				})
 				.join("")}</div>`
 		: `<div class="rows"><div class="empty-s">${icon("package", 30)}<h3>${esc(t("me.noOrders"))}</h3><p>${esc(t("v.ordersEmpty"))}</p><a class="btn btn-primary" style="margin-top:14px" href="/">${esc(t("me.browse"))}</a></div></div>`
@@ -377,6 +388,13 @@ export function orderScreen(o: { buyer: Account | null; order: Order; s: Seller;
 	const items = JSON.parse(x.items) as OrderItem[];
 	const ended = x.status === "declined" || x.status === "expired";
 	const note = items.find((i) => i.product_id === 0);
+	const lines = items.filter((i) => i.product_id > 0);
+	const listed = lines.reduce((a, i) => a + (i.price_aed ?? 0) * i.qty, 0);
+	// The seller set a different final price when confirming: say so, and strike the listed prices.
+	const repriced = x.status !== "pending" && !ended && x.subtotal_aed > 0 && listed > 0 && Math.abs(listed - x.subtotal_aed) > 0.001;
+	// A request without prices (the visitor described what they want): no totals until the seller answers.
+	const asking = x.subtotal_aed <= 0;
+	const fee = x.fee_payer === "seller" ? 0 : x.delivery_fee_aed;
 	return screen(
 		`${t("order.title", { id: orderCode(x) })} · Zad`,
 		`<section class="card" style="margin-top:4px">
@@ -384,23 +402,31 @@ export function orderScreen(o: { buyer: Account | null; order: Order; s: Seller;
 <p class="muted small" style="margin-top:4px">${t("order.from", { stall: `<a href="/s/${esc(s.slug)}">${txt(names(s.name, s.name_ar)[0])}</a>` })} · ${when(x.created_at)}</p>
 <div style="font-weight:600;margin-top:14px">${esc(statusLong(x.status))}</div>
 ${ended ? `<div style="margin-top:10px">${alert(esc(x.status === "expired" ? t("order.endedExpired") : t("order.endedDeclined")), "neutral")}</div>` : track(x.status)}
-${x.pickup_date && !ended ? `<p class="small muted" style="margin-top:12px">${icon("truck", 14)} ${t("order.pickup", { day: `<b>${esc(day(x.pickup_date))}</b>` })}</p>` : ""}
+${x.pickup_date && (x.status === "confirmed" || x.status === "booked") ? `<p class="small muted" style="margin-top:12px">${icon("truck", 14)} ${t("order.pickup", { day: `<b>${esc(day(x.pickup_date))}</b>` })}</p>` : ""}
 </section>
 ${s.source === "demo" ? `<div style="margin-top:12px">${alert(esc(t("demo.notice")), "warning")}</div>` : ""}
 <section class="card"><h2>${esc(t("order.items"))}</h2>
-${items
-	.filter((i) => i.product_id > 0)
-	.map((i) => `<div class="kv"><span dir="auto">${i.qty} × ${esc(o.itemNames.get(i.product_id) ?? i.name)}</span><span class="num">${i.price_aed ? aed(i.price_aed * i.qty) : esc(t("order.onRequest"))}</span></div>`)
+${lines
+	.map(
+		(i) =>
+			`<div class="kv"><span dir="auto">${i.qty} × ${esc(o.itemNames.get(i.product_id) ?? i.name)}</span><span class="num"${repriced ? ' style="text-decoration:line-through;color:var(--text-3)"' : ""}>${i.price_aed ? aed(i.price_aed * i.qty) : esc(t("order.onRequest"))}</span></div>`,
+	)
 	.join("")}
-${note ? `<p class="small muted" dir="auto" style="margin-top:8px">${esc(note.name)}</p>` : ""}
-<div class="kv" style="margin-top:6px"><span>${esc(t("co.subtotal"))}</span><span class="num">${aed(x.subtotal_aed)}</span></div>
-<div class="kv"><span>${esc(t("co.deliveryAbout"))}</span><span class="num">${x.fee_payer === "seller" ? esc(t("co.sellerPays")) : aed(x.delivery_fee_aed)}</span></div>
-<div class="kv t"><span>${esc(t("order.totalPay"))}</span><span class="num">${aed(x.subtotal_aed + (x.fee_payer === "seller" ? 0 : x.delivery_fee_aed))}</span></div>
+${note ? `<p class="small muted" dir="auto" style="margin-top:8px">${icon("message", 13)} ${esc(note.name.replace(/^ملاحظة:\s*/, ""))}</p>` : ""}
+${
+	ended
+		? ""
+		: asking
+			? `<div class="kv t"><span>${esc(t("order.totalPay"))}</span><span>${esc(t("stall.priceOnRequest"))}</span></div>`
+			: `<div class="kv" style="margin-top:6px"><span>${esc(repriced ? t("order.finalPrice") : t("co.subtotal"))}</span><span class="num">${aed(x.subtotal_aed)}</span></div>
+<div class="kv"><span>${esc(x.status === "pending" ? t("co.deliveryAbout") : t("co.delivery"))}</span><span class="num">${x.fee_payer === "seller" ? esc(t("co.sellerPays")) : aed(x.delivery_fee_aed)}</span></div>
+<div class="kv t"><span>${esc(t("order.totalPay"))}</span><span class="num">${aed(x.subtotal_aed + fee)}</span></div>`
+}
 ${x.status === "pending" ? `<p class="small muted" style="margin-top:10px">${esc(t("order.pendingPrice"))}</p>` : ""}
 </section>
 <div style="display:grid;gap:10px;margin-top:14px">
-<button type="button" class="btn btn-secondary btn-block" style="--h:48px" id="again">${icon("repeat", 16)}${esc(t("me.again"))}</button>
-<script>document.getElementById('again').onclick=()=>{sessionStorage.setItem('zadCart:'+${JSON.stringify(s.slug)},${JSON.stringify(JSON.stringify(Object.fromEntries(items.filter((i) => i.product_id > 0).map((i) => [i.product_id, i.qty]))))});location.href='/s/'+${JSON.stringify(s.slug)}+'/checkout'}</script>
+${ended || !items.some((i) => i.product_id > 0) ? "" : `<button type="button" class="btn btn-secondary btn-block" style="--h:48px" id="again">${icon("repeat", 16)}${esc(t("me.again"))}</button>
+<script>document.getElementById('again').onclick=()=>{sessionStorage.setItem('zadCart:'+${JSON.stringify(s.slug)},${JSON.stringify(JSON.stringify(Object.fromEntries(items.filter((i) => i.product_id > 0).map((i) => [i.product_id, i.qty]))))});location.href='/s/'+${JSON.stringify(s.slug)}+'/checkout'}</script>`}
 <a class="btn btn-ghost btn-block" href="/feedback?as=visitor">${esc(t("fb.orderAsk"))}</a></div>`,
 		{ tab: "orders", buyer: o.buyer, back: signedIn(o.buyer) ? "/orders" : "/", title: esc(t("order.title", { id: orderCode(x) })) },
 	);
@@ -427,7 +453,7 @@ ${o.saved ? `<div style="margin-top:12px">${alert(esc(t("v.savedDetails")), "suc
 <form method="post" action="/signout"><button class="linkrow" style="color:var(--danger)">${icon("logout", 18)}${esc(t("v.signout"))}</button></form>
 </nav>
 <p class="small faint" style="text-align:center;margin-top:18px">${esc(t("foot.built"))} · <a href="/seller">${esc(t("nav.sellers"))}</a></p>`,
-		{ tab: "account", buyer: b, actions: `<form method="post" action="/signout" style="display:inline"><button class="ib" aria-label="${esc(t("v.signout"))}" title="${esc(t("v.signout"))}">${icon("logout", 20)}</button></form>` },
+		{ tab: "account", buyer: b },
 	);
 }
 

@@ -1,8 +1,8 @@
 import { appFrame } from "./appFrame.ts";
 import type { Order, OrderItem, Product, Seller } from "./db.ts";
 import { arabicDay, deliveryFeeAed, nextPickupDate } from "./delivery.ts";
-import { arabicFirst, clientStrings, t, tl } from "./i18n.ts";
-import { aed, alert, ar, badge, day, empty, esc, icon, monogram, shell, when } from "./ui.ts";
+import { arabicFirst, clientStrings, queryParam, t, tl } from "./i18n.ts";
+import { aed, alert, ar, badge, day, empty, esc, icon, monogram, shell, waMode, waNumber, waPretty, when } from "./ui.ts";
 
 export { esc };
 
@@ -340,7 +340,8 @@ export const statusLong = (st: string) => (STATUS_TONE[st] ? t(`status.${st}`) :
 export const statusBadge = (st: string) => badge(esc(STATUS_TONE[st] ? t(`short.${st}`) : st), STATUS_TONE[st] ?? "neutral");
 
 const STEPS = ["step.placed", "step.confirms", "step.booked", "step.shipped", "step.delivered"];
-const STEP_AT: Record<string, number> = { pending: 1, confirmed: 2, booked: 3, shipped: 4, delivered: 5 };
+// The step the order has reached: it is highlighted, earlier steps are ticked; a delivered order ticks every step.
+const STEP_AT: Record<string, number> = { pending: 0, confirmed: 1, booked: 2, shipped: 3, delivered: 5 };
 
 export function track(status: string) {
 	const at = STEP_AT[status];
@@ -472,12 +473,13 @@ const EVENT_LABELS: Record<string, string> = {
 
 const humanize = (k: string) => EVENT_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-export function consolePage(key: string, data: { orders: any[]; messages: any[]; stats: any; feedbackHtml?: string }) {
+export function consolePage(key: string, data: { orders: any[]; messages: any[]; stats: any; feedbackHtml?: string; helpHtml?: string }) {
 	const k = encodeURIComponent(key);
 	const all = (data.stats ?? {}) as Record<string, number | null>;
 	const headline = Object.keys(STAT_LABELS).map((name) => [name, all[name] ?? 0] as const);
 	const events = Object.entries(all).filter(([name, v]) => v != null && name !== "confirmed_orders" && name !== "aed_to_sellers") as [string, number][];
-	const pending = data.orders.filter((o) => o.status === "pending");
+	// Oldest first: the order closest to closing by itself (24 h) is the one to call now.
+	const pending = data.orders.filter((o) => o.status === "pending").sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 	return shell(
 		`${t("con.title")} · Zad`,
 		`<main class="page">
@@ -493,7 +495,9 @@ export function consolePage(key: string, data: { orders: any[]; messages: any[];
 
 <div class="grid-main" style="margin-top:24px">
 <div>
+${data.helpHtml ?? ""}
 ${hostQueue(key, pending)}
+${deliveryQueue(key, data.orders)}
 
 <section class="panel" style="margin-top:24px">
 <div class="panel-head"><div><h2>${esc(t("con.allOrders"))}</h2><p>${esc(t("con.latest", { n: 60 }))}</p></div></div>
@@ -513,6 +517,7 @@ ${data.feedbackHtml ?? ""}
 </div>
 
 <aside>
+${resetPinPanel(key)}
 <form id="sim" class="panel">
 <div class="panel-head"><div><h2>${esc(t("con.sim"))}</h2><p>${esc(t("con.simSub"))}</p></div>${icon("terminal", 18)}</div>
 <div class="panel-body">
@@ -557,6 +562,46 @@ busy(b,false);out.textContent=(r.replies||[r.error]).join('\\n\\n')}</script>`,
 }
 
 /** Pending orders a Zad host has to look after: who to call, what to say, and one tap to record the outcome. */
+/** Who to deliver to. Orders keep the buyer's details from the time of ordering; older orders fall back to the buyer row. */
+function buyerLine(o: any) {
+	const name = o.buyer_name ?? o.name ?? null;
+	const phone = o.buyer_phone ?? o.phone ?? null;
+	const where = [o.buyer_address ?? o.address ?? null, o.buyer_emirate ?? o.emirate ?? null].filter(Boolean).join(", ");
+	if (!name && !phone && !where) return "";
+	const parts = [
+		name ? `<span dir="auto">${esc(name)}</span>` : "",
+		phone ? `<a href="tel:+${esc(phone)}"><bdi dir="ltr">+${esc(phone)}</bdi></a>` : "",
+		where ? `<span dir="auto">${esc(where)}</span>` : "",
+	].filter(Boolean);
+	return `<p class="small" style="margin-top:10px">${icon("user", 14)} <b>${esc(t("con.buyer"))}:</b> ${parts.join(" · ")}</p>`;
+}
+
+/** Confirmed orders on their way to the buyer: the host books the courier, then marks each step so the buyer's tracker moves. */
+function deliveryQueue(key: string, orders: any[]) {
+	const live = orders.filter((o) => o.status === "confirmed" || o.status === "booked" || o.status === "shipped");
+	if (!live.length) return "";
+	const act = (o: any, what: string) => `/seller/console/order/${o.id}/${what}?key=${encodeURIComponent(key)}`;
+	return `<div class="section-title" style="margin-top:24px"><h2>${esc(t("con.toDeliver"))}<span class="count">${live.length}</span></h2><span class="faint small">${esc(t("con.toDeliverNote"))}</span></div>
+${live
+	.map(
+		(o) => `<article class="task waiting"><div class="task-head"><div><div class="task-title">${esc(o.ref ?? "#" + o.id)} · ${txt(names(o.stall, o.stall_ar)[0])}</div>
+<div class="meta" style="margin-top:4px"><span>${aed(o.subtotal_aed)}</span>${o.town ? `<span>${icon("home", 13)}<bdi>${esc(o.town)}</bdi></span>` : ""}</div></div>${statusBadge(o.status)}</div>
+<div class="task-body">${buyerLine(o)}</div>
+<div class="task-foot cluster">${o.status !== "shipped" ? `<form method="post" action="${act(o, "shipped")}"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markShipped"))}</button></form>` : ""}<form method="post" action="${act(o, "delivered")}"><button class="btn btn-success btn-sm">${icon("check", 14)}${esc(t("con.markDelivered"))}</button></form></div></article>`,
+	)
+	.join("")}`;
+}
+
+/** Forgotten visitor PIN: after calling the number to check it's them, the host clears the PIN; the next sign-in sets a new one. */
+function resetPinPanel(key: string) {
+	const r = queryParam("reset");
+	return `<form class="panel" method="post" action="/seller/console/buyer/reset-pin?key=${encodeURIComponent(key)}" style="margin-bottom:16px">
+<div class="panel-head"><div><h2>${esc(t("con.resetTitle"))}</h2><p>${esc(t("con.resetBody"))}</p></div>${icon("user", 18)}</div>
+<div class="panel-body">${r === "ok" ? alert(esc(t("con.resetOk")), "success") : r === "none" ? alert(esc(t("con.resetNone")), "warning") : ""}
+<div class="field"${r ? ' style="margin-top:12px"' : ""}><label class="label" for="rpPhone">${esc(t("co.phone"))}</label><input class="input" id="rpPhone" name="phone" type="tel" inputmode="tel" dir="ltr" placeholder="05X XXX XXXX" required></div>
+<button class="btn btn-secondary btn-block" style="margin-top:12px">${esc(t("con.resetBtn"))}</button></div></form>`;
+}
+
 function hostQueue(key: string, pending: any[]) {
 	const head = (n: number) =>
 		`<div class="section-title"><h2>${esc(t("con.queue"))}<span class="count">${n}</span></h2><span class="faint small">${esc(t("con.queueNote"))}</span></div>`;
@@ -564,14 +609,19 @@ function hostQueue(key: string, pending: any[]) {
 	const pickup = arabicDay(nextPickupDate());
 	const card = (o: any, urgent: boolean) => {
 		// The call script is always Arabic: it is read aloud to Al Dhafra sellers.
-		const items = (o.itemList as OrderItem[]).map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
+		const products = (o.itemList as OrderItem[]).filter((i) => i.product_id > 0);
+		const noteText = ((o.itemList as OrderItem[]).find((i) => i.product_id === 0)?.name ?? "").replace(/^ملاحظة:\s*/, "");
+		const items = products.map((i) => `${i.qty} × ${i.name}${i.price_aed ? ` (${i.price_aed} درهم)` : ""}`);
 		const stall = o.stall_ar ?? o.stall ?? "المحل";
 		const reached =
 			o.notified_via === "template" || o.notified_via === "text"
 				? badge(esc(t("con.gotWa")), "info", "message")
 				: badge(esc(t("con.mustCall")), "danger", "phone");
 		const left = Math.max(0, 24 - (o.age_h ?? 0));
-		const script = `السلام عليكم، معك ___ من زاد. زبون من ${o.emirate ?? "الإمارات"} شاف محلك «${stall}» في مهرجان ليوا ويبي يطلب: ${items.join("، ")}. حسب الأسعار اللي عندنا المجموع ${o.subtotal_aed} درهم. هل السعر صحيح وتقدر تجهز الطلب؟ المندوب يمر عليك يوم ${pickup} ويستلم الطرد، والزبون يدفع لك مباشرة. وإذا حاب، أرسل لنا صورة أسعارك على واتساب ونحدّث محلك.`;
+		const script =
+			o.subtotal_aed > 0
+				? `السلام عليكم، معك ___ من زاد. زبون من ${o.emirate ?? "الإمارات"} شاف محلك «${stall}» في مهرجان ليوا ويبي يطلب: ${items.join("، ")}.${noteText ? ` وكتب: ${noteText}.` : ""} حسب الأسعار اللي عندنا المجموع ${o.subtotal_aed} درهم. هل السعر صحيح وتقدر تجهز الطلب؟ المندوب يمر عليك يوم ${pickup} ويستلم الطرد، والزبون يدفع لك مباشرة. وإذا حاب، أرسل لنا صورة أسعارك على واتساب ونحدّث محلك.`
+				: `السلام عليكم، معك ___ من زاد. زبون من ${o.emirate ?? "الإمارات"} شاف محلك «${stall}» في مهرجان ليوا ويسأل عن: ${noteText}. كم السعر، وتقدر تجهز الطلب؟ المندوب يمر عليك يوم ${pickup} ويستلم الطرد، والزبون يدفع لك مباشرة.`;
 		const act = (what: string) => `/seller/console/${what}/${o.id}?key=${esc(key)}`;
 		return `<article class="task ${urgent ? "urgent" : "waiting"}">
 <div class="task-head">
@@ -580,8 +630,9 @@ function hostQueue(key: string, pending: any[]) {
 <div class="cluster">${reached}${o.claimed ? "" : badge(esc(t("con.visitorStall")), "neutral", "users")}</div>
 </div>
 <div class="task-body">
-<div class="lines small">${(o.itemList as OrderItem[]).map((i) => `<div><span dir="auto">${i.qty} × ${esc(i.name)}</span><span>${i.price_aed ? aed(i.price_aed * i.qty) : "—"}</span></div>`).join("")}
+<div class="lines small">${products.map((i) => `<div><span dir="auto">${i.qty} × ${esc(i.name)}</span><span>${i.price_aed ? aed(i.price_aed * i.qty) : "—"}</span></div>`).join("")}${noteText ? `<p class="muted" dir="auto" style="margin:4px 0">${icon("message", 13)} ${esc(noteText)}</p>` : ""}
 <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:6px;font-weight:600"><span>${esc(t("con.listedTotal", { emirate: o.emirate ?? "?" }))}</span><span>${aed(o.subtotal_aed)}</span></div></div>
+${buyerLine(o)}
 <div class="cluster" style="margin-top:12px">${
 			o.seller_phone
 				? `<a class="btn btn-secondary btn-sm" href="tel:+${esc(o.seller_phone)}">${icon("phone", 14)}<bdi>${esc(t("con.call", { phone: `+${o.seller_phone}` }))}</bdi></a><a class="btn btn-secondary btn-sm" href="https://wa.me/${esc(o.seller_phone)}" target="_blank" rel="noopener">${icon("message", 14)}WhatsApp</a>`
@@ -610,7 +661,8 @@ ${waiting.length ? `<h3 class="faint small" style="margin:20px 0 10px;font-weigh
 /* ---------------------------------------------------------------- seller */
 
 export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; query: string | null }) {
-	const wa = "https://wa.me/15556430741";
+	const wa = `https://wa.me/${waNumber()}`;
+	const mode = o.whatsapp ? waMode() : "off";
 	return shell(
 		`${t("sel.title")} · Zad`,
 		`<section class="hero"><div class="hero-in seller-hero">
@@ -620,9 +672,11 @@ export function sellerHomePage(o: { whatsapp: boolean; found: Seller | null; que
 <p class="lead">${esc(t("sel.lead"))}</p>
 <div class="cluster" style="margin-top:22px"><a class="btn btn-primary btn-lg" href="/join">${icon("store", 18)}${esc(t("sel.create"))}</a><a class="btn btn-secondary btn-lg" href="/seller/shop">${esc(t("sel.mine"))}</a></div>
 ${
-	false && o.whatsapp
-		? `<p class="faint small" style="margin-top:12px">${esc(t("sel.orWa"))} <a href="${wa}"><bdi dir="ltr">+1 555 643 0741</bdi></a> (${esc(t("sel.waTest"))})</p>`
-		: ""
+	mode === "live"
+		? `<p class="faint small" style="margin-top:12px">${esc(t("sel.orWa"))} <a href="${wa}"><bdi dir="ltr">${waPretty()}</bdi></a></p>`
+		: mode === "test"
+			? `<p class="faint small" style="margin-top:12px">${esc(t("sel.orWa"))} <a href="${wa}"><bdi dir="ltr">${waPretty()}</bdi></a> ${badge(esc(t("sel.waTest")), "warning")}</p><p class="faint small" style="margin-top:4px">${esc(t("sel.waTestNote"))}</p>`
+			: `<p class="faint small cluster" style="margin-top:12px;gap:8px">${badge(esc(t("common.soon")), "info", "message")}<span>${esc(t("sel.waSoon"))}</span></p>`
 }
 </div>
 <div class="panel"><div class="panel-head"><h2>${esc(t("sel.howTitle"))}</h2></div><div class="panel-body">

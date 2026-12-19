@@ -6,9 +6,10 @@
 import { appFrame } from "./appFrame.ts";
 import { orderCode, type Order, type OrderItem, type Product, type Seller } from "./db.ts";
 import { arabicDay, nextPickupDate } from "./delivery.ts";
-import { lang, t } from "./i18n.ts";
-import { displayName, statusBadge } from "./pages.ts";
-import { aed, alert, badge, day, esc, icon, when, type Tab } from "./ui.ts";
+import { lang, queryParam, t } from "./i18n.ts";
+import { displayName, EMIRATES, statusBadge } from "./pages.ts";
+import { aed, alert, badge, day, esc, icon, waMode, waNumber, waPretty, when, type Tab } from "./ui.ts";
+import { whatsappConfigured } from "./whatsapp.ts";
 
 export type ShopTab = "home" | "add" | "orders" | "qr" | "account";
 
@@ -141,6 +142,15 @@ function frame(b: Base, tab: ShopTab, title: string, body: string, o: { scripts?
 
 /* ------------------------------------------------------------------ home */
 
+/** The no-app promise: sellers can run the shop by WhatsApp voice notes and photos. Hidden when WhatsApp is off. */
+function waCard() {
+	if (waMode() === "off" || !whatsappConfigured()) return "";
+	return `<section class="card" style="margin-top:12px"><b>${esc(t("shop.waTitle"))}</b><p class="small muted" style="margin-top:4px">${esc(t("shop.waBody"))}</p>
+<a class="btn btn-success btn-block" style="--h:48px;border-radius:12px;margin-top:12px" href="https://wa.me/${waNumber()}" target="_blank" rel="noopener">${icon("message", 18)}${esc(t("shop.waOpen"))} <bdi dir="ltr">${waPretty()}</bdi></a>${
+		waMode() === "test" ? `<p class="faint small" style="margin-top:8px">${badge(esc(t("sel.waTest")), "warning")} ${esc(t("sel.waTestNote"))}</p>` : ""
+	}</section>`;
+}
+
 export function shopHomePage(b: Base & { fresh: boolean; liveProducts: number; draftProducts: number; qrSeen: boolean }) {
 	const s = b.seller;
 	const live = s.status === "live" && s.slug;
@@ -175,6 +185,7 @@ ${
 <span style="min-width:0;flex:1"><span class="ttl" style="display:block">${esc(x.title)}</span><span class="sub" style="display:block">${esc(x.sub)}</span></span>${icon("chevronRight", 16, "flip")}</a></li>`,
 			)
 			.join("")}</ol></section>
+${waCard()}
 <section class="card small muted" style="display:grid;gap:8px">
 <div class="cluster" style="gap:8px;flex-wrap:nowrap;align-items:flex-start">${icon("wallet", 16)}<span>${esc(t("shop.howPaid"))}</span></div>
 <div class="cluster" style="gap:8px">${icon("message", 16)}<a href="/feedback?as=seller">${esc(t("shop.feedback"))}</a></div></section>`,
@@ -193,6 +204,16 @@ const bubbleText = (m: ChatMessage) => {
 	if (m.kind === "image") return `${t("chat.photo")}${m.body ? `: ${m.body}` : ""}`;
 	return m.body ?? "";
 };
+
+/** The safety check refused the words of a save (the save redirects with ?error=words). */
+const SAVE_ERRORS: Record<string, string> = { words: "shop.errWords", invalid: "shop.errInvalid", total: "shop.errTotal" };
+const wordsError = () => {
+	const k = SAVE_ERRORS[queryParam("error") ?? ""];
+	return k ? `<div style="margin-bottom:12px">${alert(esc(t(k)), "danger")}</div>` : "";
+};
+
+/** Saves wait for the other-language name to be rewritten (1 to 2 s): show the save button as busy until the page changes. */
+const SAVE_BUSY = `<script>document.addEventListener('submit',e=>{const f=e.target;if(e.defaultPrevented||!f.matches('form[method=post]'))return;const b=e.submitter||f.querySelector('button:not([type=button])');if(!b)return;if(!b.querySelector('.spin'))b.insertAdjacentHTML('afterbegin','<span class="spin"></span>');setTimeout(()=>busy(b,true),0)})</script>`;
 
 export function shopAddPage(b: Base & { products: Product[]; added?: string | null; saved?: boolean }) {
 	const prodRow = (p: Product) =>
@@ -235,6 +256,7 @@ export function shopAddPage(b: Base & { products: Product[]; added?: string | nu
 		t("shop.tab.add"),
 		`${b.added ? `<div style="margin-bottom:12px">${alert(esc(t("shop.addedOne", { name: b.added })), "success")}</div>` : ""}
 ${b.saved ? `<div style="margin-bottom:12px">${alert(esc(t("shop.savedOne")), "success")}</div>` : ""}
+${wordsError()}${SAVE_BUSY}
 <div class="zreply" id="zreply" role="status"><span class="av">ز</span><div class="txt" id="zreplyT" dir="auto"></div><button type="button" class="ib" id="zreplyX" aria-label="${esc(t("v.close"))}">${icon("x", 18)}</button></div>
 <h1 style="font-size:20px;margin:2px 2px 4px">${esc(t("shop.addTitle"))}</h1>
 <p class="muted small" style="margin:0 2px 12px">${esc(t("shop.addSub"))}</p>
@@ -300,7 +322,7 @@ export function shopMessagesPage(b: Base & { messages: ChatMessage[] }) {
 <div class="busy-over" id="over"><div><span class="spin"></span><b id="overT">${esc(t("shop.thinking"))}</b></div></div>`,
 		{
 			back: `${R}/add`,
-			bottom: `<form id="say" style="display:flex;gap:8px;width:100%"><input class="input" name="text" id="sayT" dir="auto" maxlength="1000" placeholder="${esc(t("shop.sayPh"))}" style="height:48px;flex:1"><button class="btn btn-primary" style="--h:48px;width:52px;padding:0" aria-label="${esc(t("chat.send"))}">${icon("send", 18)}</button></form>`,
+			bottom: `<form id="say" style="display:flex;gap:8px;width:100%"><input class="input" name="text" id="sayT" dir="auto" maxlength="1000" placeholder="${esc(t("shop.sayPh"))}" style="height:48px;flex:1;min-width:0;font-size:16px;border-radius:12px"><button class="btn btn-primary" style="--h:48px;width:52px;flex:none;padding:0" aria-label="${esc(t("chat.send"))}">${icon("send", 18)}</button></form>`,
 			strings: ["chat.failed", "shop.thinking"],
 			scripts: `<script>${SEND_JS}
 window.scrollTo(0,document.body.scrollHeight);
@@ -313,34 +335,61 @@ document.getElementById('say').onsubmit=e=>{e.preventDefault();const v=document.
 /* ---------------------------------------------------------------- orders */
 
 export function shopOrdersPage(b: Base & { waiting: (Order & { emirate: string })[]; past: (Order & { emirate: string })[] }) {
+	// Product lines, then the buyer's note (stored as an item with product_id 0) as its own line.
 	const items = (o: Order) =>
 		(JSON.parse(o.items) as OrderItem[])
-			.map((i) => `<div class="kv"><span dir="auto">${i.qty} × ${esc(i.name)}</span><span class="num">${i.price_aed ? aed(i.price_aed * i.qty) : "—"}</span></div>`)
+			.map((i) =>
+				i.product_id === 0
+					? `<p class="small muted" dir="auto" style="margin:4px 0">${icon("message", 13)} ${esc(i.name.replace(/^ملاحظة:\s*|^Note:\s*/i, ""))}</p>`
+					: `<div class="kv"><span dir="auto">${i.qty} × ${esc(i.name)}</span><span class="num">${i.price_aed ? aed(i.price_aed * i.qty) : "—"}</span></div>`,
+			)
 			.join("");
+	const place = (e: string | null | undefined) => {
+		const k = EMIRATES.find(([v]) => v.toLowerCase() === String(e ?? "").toLowerCase())?.[1];
+		return k ? t(k) : (e ?? "");
+	};
 	const card = (o: Order & { emirate: string }) => `<article class="card" style="border-color:var(--warning-border)">
 <div class="cluster" style="justify-content:space-between"><h2 style="margin:0">${esc(t("chat.orderTitle", { id: orderCode(o) }))}</h2>${badge(esc(t("shop.new")), "warning")}</div>
-<p class="small muted" style="margin-top:4px">${icon("pin", 13)} <bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at)}</p>
+<p class="small muted" style="margin-top:4px">${icon("pin", 13)} <bdi>${esc(place(o.emirate))}</bdi> · ${when(o.created_at)}</p>
 <div style="margin-top:10px">${items(o)}<div class="kv t"><span>${esc(t("chat.total"))}</span><span class="num">${aed(o.subtotal_aed)}</span></div></div>
 <p class="small muted" style="margin-top:10px">${icon("truck", 14)} ${esc(t("chat.pickup", { day: pickup() }))}</p>
 <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:12px">
-<form method="post" action="${R}/order/confirm/${o.id}"><button class="btn btn-success btn-block" style="--h:50px;font-weight:600;border-radius:12px">${icon("check", 18)}${esc(t("chat.confirm"))}</button></form>
-<form method="post" action="${R}/order/decline/${o.id}"><button class="btn btn-danger-ghost btn-block" style="--h:50px;border-radius:12px">${esc(t("chat.decline"))}</button></form></div></article>`;
+<button type="button" class="btn btn-success btn-block" data-sheet="ok${o.id}" style="--h:50px;font-weight:600;border-radius:12px">${icon("check", 18)}${esc(t("chat.confirm"))}</button>
+<button type="button" class="btn btn-danger-ghost btn-block" data-sheet="no${o.id}" style="--h:50px;border-radius:12px">${esc(t("chat.decline"))}</button></div></article>`;
+	// Confirming asks for the final total (prefilled with the listed prices); declining asks once more, because it can't be undone.
+	const sheets = (o: Order) =>
+		sheet(
+			`ok${o.id}`,
+			t("shop.confirmTitle", { id: orderCode(o) }),
+			`<form method="post" action="${R}/order/confirm/${o.id}">
+<div class="f"><label class="label" for="tot${o.id}">${esc(t("shop.finalTotal"))}</label><input class="input num" id="tot${o.id}" name="total" type="number" inputmode="decimal" min="1" max="50000" step="0.5" required value="${o.subtotal_aed > 0 ? o.subtotal_aed : ""}" dir="ltr"></div>
+<p class="small muted" style="margin-top:8px">${esc(t(o.subtotal_aed > 0 ? "shop.finalHint" : "shop.noPriceYet"))}</p>
+<button class="btn btn-success btn-block" style="--h:52px;font-weight:600;border-radius:12px;margin-top:16px">${icon("check", 18)}${esc(t("shop.confirmBtn"))}</button></form>`,
+		) +
+		sheet(
+			`no${o.id}`,
+			t("shop.declineTitle", { id: orderCode(o) }),
+			`<p class="muted">${esc(t("shop.declineBody"))}</p>
+<form method="post" action="${R}/order/decline/${o.id}"><button class="btn btn-block" style="--h:52px;font-weight:600;border-radius:12px;margin-top:16px;background:var(--danger);color:#fff">${esc(t("shop.declineBtn"))}</button></form>
+<button type="button" class="btn btn-ghost btn-block" data-close style="--h:48px;margin-top:8px">${esc(t("shop.keepOrder"))}</button>`,
+		);
 	return frame(
 		b,
 		"orders",
 		t("shop.tab.orders"),
-		`<div class="sect" style="margin-top:4px"><h2 style="font-size:20px">${esc(t("chat.waiting"))} <span class="count">${b.waiting.length}</span></h2></div>
+		`${wordsError()}<div class="sect" style="margin-top:4px"><h2 style="font-size:20px">${esc(t("chat.waiting"))} <span class="count">${b.waiting.length}</span></h2></div>
 ${b.waiting.length ? b.waiting.map(card).join("") : `<div class="rows"><div class="empty-s">${icon("inbox", 30)}<h3>${esc(t("chat.noOrders"))}</h3><p>${esc(t("shop.noOrdersBody"))}</p></div></div>`}
 ${
 	b.past.length
 		? `<div class="sect"><h2>${esc(t("shop.past"))}</h2></div><section class="rows">${b.past
 				.map(
 					(o) =>
-						`<div class="prod"><div style="min-width:0;flex:1"><div class="nm">${esc(orderCode(o))} · ${aed(o.subtotal_aed)}</div><div class="pr"><bdi>${esc(o.emirate ?? "")}</bdi> · ${when(o.created_at, false)}</div></div><div class="acts">${statusBadge(o.status)}</div></div>`,
+						`<div class="prod"><div style="min-width:0;flex:1"><div class="nm">${esc(orderCode(o))} · ${aed(o.subtotal_aed)}</div><div class="pr"><bdi>${esc(place(o.emirate))}</bdi> · ${when(o.created_at, false)}</div></div><div class="acts">${statusBadge(o.status)}</div></div>`,
 				)
 				.join("")}</section>`
 		: ""
-}`,
+}${SAVE_BUSY}`,
+		{ extra: b.waiting.map(sheets).join("") },
 	);
 }
 
@@ -379,7 +428,7 @@ export function shopAccountPage(b: Base & { saved?: string | null }) {
 		b,
 		"account",
 		t("shop.account"),
-		`${b.saved ? `<div style="margin-bottom:12px">${alert(esc(t("v.savedDetails")), "success")}</div>` : ""}
+		`${b.saved ? `<div style="margin-bottom:12px">${alert(esc(t("v.savedDetails")), "success")}</div>` : ""}${wordsError()}${SAVE_BUSY}
 <form class="card" method="post" action="${R}/account" style="margin-top:4px"><h2>${esc(t("shop.details"))}</h2>
 <div class="f"><label class="label" for="sn">${esc(t("join.name"))}</label><input class="input" id="sn" name="name" dir="auto" maxlength="60" required value="${esc(s.name_ar ?? s.name ?? "")}"></div>
 <div class="f"><label class="label" for="st">${esc(t("join.town"))}</label><input class="input" id="st" name="town" dir="auto" maxlength="60" value="${esc(s.town ?? "")}"></div>

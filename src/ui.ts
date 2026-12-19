@@ -1,3 +1,5 @@
+import { themeFonts, themeHead, themeSwitch } from "./theme.ts";
+import { env } from "cloudflare:workers";
 /**
  * Zad design system: tokens, components and icons shared by every page.
  * Plain CSS and inline SVG, no build step and no client framework.
@@ -100,6 +102,17 @@ export function day(iso: string | null | undefined) {
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "brand";
 
+/** Zad's WhatsApp number and its state, from the worker config (WA_MODE, WA_NUMBER): switching to the real number needs no code change. */
+export const waMode = (): "test" | "live" | "off" => {
+	const m = String(env.WA_MODE ?? "off");
+	return m === "live" || m === "test" ? m : "off";
+};
+export const waNumber = () => String(env.WA_NUMBER ?? "").replace(/\D/g, "");
+export const waPretty = () => {
+	const n = waNumber();
+	return n.startsWith("971") ? `+971 ${n.slice(3, 5)} ${n.slice(5, 8)} ${n.slice(8)}` : n.startsWith("1") ? `+1 ${n.slice(1, 4)} ${n.slice(4, 7)} ${n.slice(7)}` : `+${n}`;
+};
+
 export const badge = (text: string, tone: Tone = "neutral", ico?: string) =>
 	`<span class="badge badge-${tone}">${ico ? icon(ico, 12) : `<span class="dot"></span>`}${text}</span>`;
 
@@ -132,7 +145,7 @@ export function monogram(name: string | null | undefined, size: "sm" | "md" | "l
 /** Latin and Arabic faces always; the script of the current language (Devanagari, Nastaliq, Malayalam) only when needed. */
 const fontsHref = () => {
 	const extra = LANGS[lang()].font;
-	return `https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500${extra ? `&family=${extra}` : ""}&display=swap`;
+	return `https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500${extra ? `&family=${extra}` : ""}${themeFonts()}&display=swap`;
 };
 
 export const CSS = `
@@ -641,8 +654,9 @@ ${(langs ?? LANG_CODES).map((c) => `<link rel="alternate" hreflang="${c}" href="
 <link rel="stylesheet" href="${fontsHref()}">
 <style>${CSS}</style>
 ${o.extraHead ?? ""}
+${themeHead()}
 <script>window.ZAD_T=${JSON.stringify(o.clientStrings ?? {}).replace(/</g, "\\u003c")};${CLIENT}</script></head><body${tabs ? ' class="has-tabs"' : ""}>
-<a class="sr skip" href="#main">${t("a11y.skip")}</a>
+${themeSwitch()}<a class="sr skip" href="#main">${t("a11y.skip")}</a>
 ${o.topbar ?? `<header class="topbar"><div class="topbar-in">
 <a class="logo" href="${o.home ? esc(o.home) : o.area === "console" ? `/seller/console?key=${encodeURIComponent(o.consoleKey ?? "")}` : o.area === "seller" ? "/seller" : "/"}"><span class="logo-mark" aria-hidden="true">ز</span>${l === "ar" || l === "ur" ? "زاد" : "Zad"}<span class="logo-sub">${sub}</span></a>
 ${navFor(o)}
