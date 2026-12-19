@@ -126,6 +126,7 @@ export function findScreen(o: {
 <div id="answer" class="answer hidden" aria-live="polite"></div>
 <h1 class="hello" id="hello">${esc(t("home.h1"))}</h1>
 <div class="intro" id="intro"><div><b>${esc(t("v.atFest"))}</b>${esc(t("v.atFestBody"))}</div><div><b>${esc(t("v.atHome"))}</b>${esc(t("v.atHomeBody"))}</div></div>
+<a href="/join" class="sellercta" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:12px 0 4px;padding:8px 14px;border:1px dashed var(--border);border-radius:12px;font-size:14px;color:var(--text-2);text-decoration:none">${icon("store", 16)}<span>${esc(t("home.sellerCta"))}</span>${icon("arrowLeft", 14, "fwd")}</a>
 <div class="sect"><h2>${esc(t("home.stalls"))} <span class="count" id="count">${o.stalls.length}</span></h2></div>
 ${list}
 <details class="addstall" id="addStall"><summary class="btn btn-ghost">${icon("camera", 18)}${esc(t("spot.open"))}</summary>

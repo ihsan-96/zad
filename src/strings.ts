@@ -11,6 +11,7 @@ export const STRINGS: Record<string, Entry> = {
 	"nav.main": { en: "Main", ar: "القائمة الرئيسية", hi: "मुख्य मेन्यू", ur: "مرکزی مینو", ml: "പ്രധാന മെനു" },
 	"nav.search": { en: "Search", ar: "بحث", hi: "खोजें", ur: "تلاش", ml: "തിരയുക" },
 	"nav.me": { en: "My orders", ar: "طلباتي", hi: "मेरे ऑर्डर", ur: "میرے آرڈر", ml: "എന്റെ ഓർഡറുകൾ" },
+	"home.sellerCta": { en: "Selling at Liwa Festival? Open your shop in two steps", ar: "تبيع في مهرجان ليوا؟ افتح محلك بخطوتين", hi: "लिवा फ़ेस्टिवल में बेचते हैं? दो स्टेप में अपनी दुकान खोलें", ur: "لیوا فیسٹیول میں بیچتے ہیں؟ دو مرحلوں میں اپنی دکان کھولیں", ml: "ലിവ ഫെസ്റ്റിവലിൽ വിൽക്കുന്നുണ്ടോ? രണ്ട് ഘട്ടത്തിൽ നിങ്ങളുടെ കട തുറക്കൂ", tl: "Nagtitinda sa Liwa Festival? Buksan ang iyong tindahan sa dalawang hakbang" },
 	"nav.sellers": { en: "For sellers", ar: "للبائعين", hi: "विक्रेताओं के लिए", ur: "دکانداروں کے لیے", ml: "വിൽപ്പനക്കാർക്ക്" },
 	"nav.dashboard": { en: "Dashboard", ar: "لوحة التحكم" },
 	"nav.sellerPage": { en: "Seller page", ar: "صفحة البائعين" },
