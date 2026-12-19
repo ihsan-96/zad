@@ -83,7 +83,9 @@ export async function fillNames(sellerId: number) {
 		// The link was made from the rough letter-by-letter fallback ("byt-al-tmr") or is just "shop": now that the AI's
 		// transliteration exists, use it ("bait-al-tamr"), but only before the first order, when no link is out yet.
 		const en = !shopEn ? shop.en : null;
-		const fallback = !s.slug || /^shop(-\d+)?$/.test(s.slug) || (shopAr && s.slug.startsWith(slugify(shopAr)));
+		const live = await db().prepare("SELECT status FROM sellers WHERE id = ?").bind(sellerId).first<{ status: string }>();
+		// Never after the shop is live: its link has been sent.
+		const fallback = live?.status !== "live" && (!s.slug || /^shop(-\d+)?$/.test(s.slug) || (shopAr && s.slug.startsWith(slugify(shopAr))));
 		if (en && fallback) {
 			const orders = await db().prepare("SELECT 1 FROM orders WHERE seller_id = ? LIMIT 1").bind(sellerId).first();
 			if (!orders) {

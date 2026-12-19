@@ -627,7 +627,11 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			const norm = (x?: string | null) => (x ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 			const heard = norm(said);
 			const saidIt = (x?: string | null) => Boolean(x && norm(x).length >= 2 && heard.includes(norm(x)));
-			if (!saidIt(a.name) && !saidIt(a.name_ar) && !saidIt(a.name_en)) a = { ...a, name: null, name_ar: null, name_en: null };
+			// A shop name only counts when the seller is clearly naming the shop ("shop is called…", «اسم المحل…»), not
+			// a word the model picked out of a product message or a voice transcript («من لي» once became the shop "Lee").
+			const namingCue = Boolean(shopNameIn(said)) || /\b(name|called|named|rename)\b|اسم|سمّي|سمي|يسمى|تسمى/i.test(said);
+			const longEnough = (x?: string | null) => (x ?? "").replace(/[^\p{L}]+/gu, "").length >= 3;
+			if (!namingCue || ![a.name, a.name_ar, a.name_en].some((x) => saidIt(x) && longEnough(x))) a = { ...a, name: null, name_ar: null, name_en: null };
 			// Keep only the name the seller said; the model tends to translate the other language ("Test Palm" →
 			// «نخلة تجريبية»). fillNames then transliterates it properly ("Test Palm" → «تست بالم»).
 			else {
@@ -649,7 +653,8 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			let slug = s?.slug;
 			// The shop link follows the name until the first order: after that, links and QR codes are out in the world.
 			const hasOrders = await db().prepare("SELECT 1 FROM orders WHERE seller_id = ? LIMIT 1").bind(sellerId).first();
-			if ((!slug || !hasOrders) && (a.name_en || a.name)) {
+			// Once the shop is live its link has been sent (and maybe printed): it never changes after that.
+			if ((!slug || (!hasOrders && s?.status !== "live")) && (a.name_en || a.name)) {
 				slug = await uniqueSlug(a.name_en || a.name || "shop", sellerId);
 			}
 			// "name" is the English name, "name_ar" the Arabic one; the agent may give either or both.
@@ -683,6 +688,17 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			return null;
 		}
 		case "upsert_product": {
+			// A "new" product with the name of one the shop already has (e.g. the agent re-adding what a photo just
+			// added) updates that product instead of making a duplicate.
+			const nm = (v?: string | null) => (v ?? "").toLowerCase().replace(/^(تمر|عسل)\s+/, "").replace(/\s+(dates|honey)$/, "").replace(/[^\p{L}\p{N}]+/gu, "");
+			if (!owned(a.product_id)) {
+				const fresh = await productsFor(sellerId, true);
+				const twin = fresh.find((p) => (nm(a.name_en) && nm(p.name_en) === nm(a.name_en)) || (nm(a.name_ar) && nm(p.name_ar) === nm(a.name_ar)));
+				if (twin) {
+					a = { ...a, product_id: twin.id };
+					products = [...products.filter((p) => p.id !== twin.id), twin];
+				}
+			}
 			const existing = owned(a.product_id);
 			// "X is sold out" about a product the shop doesn't have: don't create an empty, sold-out product.
 			if (!existing && !a.price_aed && (a.stock === 0 || a.stock == null) && !a.description) {
