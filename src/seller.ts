@@ -415,6 +415,17 @@ export async function handleSellerMessage(input: SellerInput, baseUrl: string): 
 		return [reply];
 	}
 
+	// "Close my shop for a while" pauses it, without the model (it once answered "OK, we'll wait" and paused nothing).
+	const PAUSE_RE = /\b(pause|close|shut|stop)\s+(down\s+)?(my|the|our)\s+(shop|store|stall)\b|\bstop selling for a (while|bit|week|few days)\b|\b(take|taking) a break\b|\b(i'?m|i am|we'?re|we are) (going )?on (holiday|vacation|leave)\b|(أسكر|اسكر|سكّر|سكر|أسكّر|أوقف|اوقف|وقّف|وقف|أقفل|اقفل|قفّل|قفل)\s*(ال)?(محل|محلي|البسطة|بسطتي)/i;
+	if (input.kind === "text" && (seller.status === "live" || seller.status === "onboarding") && PAUSE_RE.test(text) && !/delete|remove (my )?(shop|number)|احذف|حذف|امسح/i.test(text)) {
+		const n = await applyAction(seller.id, { type: "pause_shop" }, [], baseUrl, lang, text);
+		const reply = n && typeof n === "object" && "final" in n ? n.final : typeof n === "string" ? n : "";
+		if (reply) {
+			await db().prepare("INSERT INTO messages (seller_id, direction, kind, body) VALUES (?, 'out', 'text', ?)").bind(seller.id, reply).run();
+			return [reply];
+		}
+	}
+
 	// "I'm back" on a paused shop reopens it, without the model.
 	if (input.kind === "text" && seller.status === "paused" && /^(i'?m back|i am back|back|open (my )?shop( again)?|reopen|رجعت|رجعنا|افتح المحل|افتح محلي|فتح المحل)[\s.!]*$/i.test(text)) {
 		const n = await applyAction(seller.id, { type: "resume_shop" }, [], baseUrl, lang, text);
