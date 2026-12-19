@@ -2,7 +2,7 @@
 
 **Tatweer Hackathon Edition 2 · Track 2: Community · "From visitors to opportunity"**
 
-**Videos:** [Product walkthrough (2 min)](docs/zad-walkthrough.mp4) · [WhatsApp seller demo, recorded live (1 min)](docs/whatsapp-demo.mp4)
+**Videos:** [Zad film (90 s)](docs/zad-film.mp4) · [Product walkthrough (2 min)](docs/zad-walkthrough.mp4) · [WhatsApp seller demo, recorded live (1 min)](docs/whatsapp-demo.mp4)
 
 *Zad* is the provision a traveller carries home. Zad turns every Liwa Festival visitor into a lasting customer of the Al Dhafra family they bought from. Sellers run their shop with a voice note or a photo, in Arabic, on the web today and on WhatsApp next; visitors keep buying long after the drive home, in their own language.
 
