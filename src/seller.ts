@@ -195,7 +195,7 @@ Rules:
 - Only when the Products list above is "(none)" and the seller only greets or chats: greet back and in the same reply ask what they sell and for how much, saying they can send a voice note or a photo of their price board. Never answer with a greeting alone. If the shop already has products, never ask what they sell.
 - Stock, sold out and remove only apply to products in the list above. If the seller names a product that is not in the list, take no action for it and say it is not in their shop yet; ask for its price if they want to add it. Never create a product just to mark it sold out.
 - The reply must only describe actions you returned. Never say something was saved, changed or sold out unless your actions do it.
-- If the shop has no name, use the name the seller mentions or ask once (set_shop). Only use a name the seller actually gave for the shop: a town, a product or a greeting is not a shop name. Give name_en as an English transliteration.
+- If the shop has no name, use the name the seller mentions or ask once (set_shop). Only use a name the seller actually gave for the shop: a town ("from Liwa" means the shop is in Liwa), a product or a greeting is not a shop name. If no name was given, leave name out and put the town in town. Give name_en as an English transliteration.
 - upsert_product: use product_id to update an existing or draft product; leave it null to add a new one. Prices are in AED per unit (e.g. per kg, per box, per jar, per piece). Always fill both name_ar and name_en.
 - English product names use the usual spellings: Khlas, Sukkari, Medjool, Barhi, Fard, Khenaizi dates; Sidr, Samr honey; date syrup. If a product listed above has an odd English spelling, fix name_en with upsert_product. In the reply, call a product by the seller's own word for it.
 - unit: what the price is per. Dates, honey, coffee, spices and nuts are sold by weight: use "kg" unless the seller says per box, jar or piece.
@@ -444,6 +444,13 @@ Write "reply" in ${lang === "en" ? "English (the seller wrote in English; answer
 	return replies;
 }
 
+/** Al Dhafra and UAE place names (letters only, without "al"/"ال"): never a shop's name on their own. */
+const TOWN_WORDS = new Set([
+	"liwa", "ليوا", "ليوى", "mezairaa", "mezaira", "mazeira", "مزيرعة", "مزيرعه", "madinatzayed", "مدينةزايد", "zayedcity", "ghayathi", "غياثي",
+	"ruwais", "رويس", "sila", "silaa", "سلع", "dhafra", "ظفرة", "ظفره", "abudhabi", "ابوظبي", "أبوظبي", "dubai", "دبي", "ain", "عين", "sharjah", "شارقة",
+	"tarif", "طريف", "mirfa", "مرفأ", "مرفا", "delma", "دلما", "hameem", "حميم", "moreeb", "مريب", "talmoreeb", "تلمريب",
+]);
+
 /**
  * What an action tells the seller: a note added to the reply; the reason it was refused (the model's reply may claim
  * otherwise); or the exact outcome, which replaces the model's reply (e.g. the total an order was confirmed at).
@@ -506,6 +513,14 @@ async function applyAction(sellerId: number, a: Action, products: Product[], bas
 			const heard = norm(said);
 			const saidIt = (x?: string | null) => Boolean(x && norm(x).length >= 2 && heard.includes(norm(x)));
 			if (!saidIt(a.name) && !saidIt(a.name_ar) && !saidIt(a.name_en)) a = { ...a, name: null, name_ar: null, name_en: null };
+			// "I sell honey from Liwa": a town is where the shop is, not its name. Keep it as the town.
+			const townish = (x?: string | null) => {
+				const n = norm(x).replace(/^(al|ال)/, "");
+				return Boolean(n) && (TOWN_WORDS.has(n) || n === norm(a.town).replace(/^(al|ال)/, ""));
+			};
+			if (townish(a.name) || townish(a.name_ar) || townish(a.name_en)) {
+				a = { ...a, town: a.town ?? a.name_en ?? a.name ?? a.name_ar, name: null, name_ar: null, name_en: null };
+			}
 			const s = await sellerById(sellerId);
 			let slug = s?.slug;
 			// The shop link follows the name until the first order: after that, links and QR codes are out in the world.
