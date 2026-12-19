@@ -29,7 +29,7 @@ export class UnreadablePhoto extends Error {}
 /** All stalls that visitors can find, with their products, in one compact text block. */
 async function indexText(): Promise<{ text: string; stalls: Seller[] }> {
 	const stalls = (
-		await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') ORDER BY id").all<Seller>()
+		await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') AND COALESCE(source, '') != 'test' ORDER BY id").all<Seller>()
 	).results;
 	const products = (
 		await db().prepare("SELECT * FROM products WHERE status IN ('live','draft','sold_out') ORDER BY seller_id, id").all<Product>()
@@ -211,7 +211,8 @@ export interface OrderRequest {
 
 export async function placeOrder(req: OrderRequest, baseUrl: string) {
 	const stall = await sellerBySlug(req.slug);
-	if (!stall) throw new Error(t("nf.stall"));
+	if (!stall || stall.status === "hidden") throw new Error(t("nf.stall"));
+	if (stall.status === "paused") throw new Error(t("stall.paused")); // the seller is taking a break
 	if (!req.name || !req.phone || !req.emirate || !req.address) throw new Error(t("err.fields"));
 	const products = (
 		await db().prepare("SELECT * FROM products WHERE seller_id = ?").bind(stall.id).all<Product>()

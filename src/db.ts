@@ -140,6 +140,8 @@ const UPGRADES = [
 	"ALTER TABLE orders ADD COLUMN buyer_phone TEXT",
 	"ALTER TABLE orders ADD COLUMN buyer_emirate TEXT",
 	"ALTER TABLE orders ADD COLUMN buyer_address TEXT",
+	// The order as the visitor placed it, when the seller confirmed less (not enough stock): JSON of the original items.
+	"ALTER TABLE orders ADD COLUMN adjusted_from TEXT",
 	// One visitor account per phone number (anonymous buyers have no PIN and may share none).
 	"CREATE UNIQUE INDEX IF NOT EXISTS buyers_phone_account ON buyers(phone) WHERE pin_hash IS NOT NULL",
 	// WhatsApp message ids already handled: Meta retries a webhook it thinks failed, which must not add products twice.
@@ -241,6 +243,7 @@ export interface Order {
 	buyer_phone?: string | null;
 	buyer_emirate?: string | null;
 	buyer_address?: string | null;
+	adjusted_from?: string | null;
 	delivery_fee_aed: number;
 	fee_payer: string;
 	pickup_date: string | null;

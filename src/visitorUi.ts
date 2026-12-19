@@ -155,7 +155,7 @@ export function stallScreen(o: { buyer: Account | null; s: Seller; products: Pro
 	const [title, alt] = names(s.name, s.name_ar);
 	const live = o.products.filter((p) => p.status !== "removed");
 	const prow = (p: Product) => {
-		const off = p.status === "sold_out" || !p.price_aed;
+		const off = p.status === "sold_out" || !p.price_aed || s.status === "paused";
 		const [pn, pnAlt] = productName(p);
 		return `<div class="prow${p.status === "sold_out" ? " off" : ""}">
 ${p.photo_key ? `<img class="ph" src="/media/${esc(p.photo_key)}" alt="" loading="lazy">` : ""}
@@ -178,6 +178,7 @@ ${
 		}</div>
 ${s.about ? `<p class="muted" dir="auto" style="margin-top:10px;font-size:14.5px">${esc(s.about)}</p>` : ""}
 </div></section>
+${s.status === "paused" ? `<div style="margin-top:12px">${alert(esc(t("stall.paused")), "warning", esc(t("stall.pausedTitle")))}</div>` : ""}
 ${s.source === "demo" ? `<div style="margin-top:12px">${alert(esc(t("demo.notice")), "warning")}</div>` : ""}
 ${!s.claimed && live.length && s.source !== "demo" ? `<div style="margin-top:12px">${alert(esc(t("stall.pricesBody")), "warning", esc(t("stall.pricesTitle")))}</div>` : ""}
 <div class="sect"><h2>${esc(t("stall.products"))} <span class="count">${live.length}</span></h2></div>
@@ -189,10 +190,11 @@ ${SAVE_JS}
 <script>
 const KEY='zadCart:'+${JSON.stringify(s.slug)},cart=JSON.parse(sessionStorage.getItem(KEY)||'{}'),ZERO=${JSON.stringify(aed(0))};
 // No product can be ordered yet (none priced or all sold out): Continue still works, as a request the seller answers with a price.
-const ASK=!document.querySelector('.add');if(ASK){const g=document.getElementById('go');g.href+='?ask=1';if(g.dataset.next)g.dataset.next+='?ask=1'}
+const PAUSED=${JSON.stringify(s.status === "paused")};
+const ASK=!PAUSED&&!document.querySelector('.add');if(ASK){const g=document.getElementById('go');g.href+='?ask=1';if(g.dataset.next)g.dataset.next+='?ask=1'}
 const fmt=n=>ZERO.replace('0',Number(n).toLocaleString('en-US',{maximumFractionDigits:2}));
 function render(){let n=0,sum=0;document.querySelectorAll('.add').forEach(a=>{const q=cart[a.dataset.id]||0;a.classList.toggle('has',q>0);a.querySelector('output').textContent=q;n+=q;sum+=q*Number(a.dataset.price)});
-const go=document.getElementById('go');if(ASK){document.getElementById('cN').textContent=tr('stall.noProductsBody');document.getElementById('cT').textContent='';go.removeAttribute('disabled');return}
+const go=document.getElementById('go');if(PAUSED){document.getElementById('cN').textContent=tr('stall.pausedTitle');document.getElementById('cT').textContent='';go.setAttribute('disabled','');return}if(ASK){document.getElementById('cN').textContent=tr('stall.noProductsBody');document.getElementById('cT').textContent='';go.removeAttribute('disabled');return}
 document.getElementById('cN').textContent=tr('co.items',{n});document.getElementById('cT').textContent=fmt(sum);go.toggleAttribute('disabled',n===0);sessionStorage.setItem(KEY,JSON.stringify(cart))}
 document.querySelectorAll('.add').forEach(a=>{const id=a.dataset.id;a.querySelector('.plus').onclick=()=>{cart[id]=1;render()};a.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{cart[id]=Math.max(0,Math.min(99,(cart[id]||0)+Number(b.dataset.d)));if(!cart[id])delete cart[id];render()})});
 document.getElementById('share').onclick=async()=>{const url=location.origin+'/s/'+${JSON.stringify(s.slug)};if(navigator.share){try{await navigator.share({title:document.title,url})}catch(e){}}else{await navigator.clipboard.writeText(url).catch(()=>{});toast(tr('stall.copied'))}};
@@ -205,7 +207,7 @@ render();
 			title: txt(title),
 			actions: `<button type="button" class="ib" id="share" aria-label="${esc(t("stall.share"))}">${icon("share", 20)}</button>${heartBtn(s.slug, o.saved)}`,
 			bottom: `<div class="sum"><small id="cN"></small><b id="cT">${aed(0)}</b></div><a class="btn btn-primary" id="go" href="/s/${esc(s.slug)}/checkout"${signedIn(o.buyer) ? "" : ` data-auth data-next="/s/${esc(s.slug)}/checkout"`} disabled>${esc(t("v.continue"))}</a>`,
-			strings: ["co.items", "stall.noProductsBody"],
+			strings: ["co.items", "stall.noProductsBody", "stall.pausedTitle"],
 		},
 	);
 }

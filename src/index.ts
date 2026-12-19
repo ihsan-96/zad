@@ -144,6 +144,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 						if (who) await fillNames(who.id);
 					} catch (e) {
 						console.error("seller message failed", e);
+						await logEvent("handler_error", { phone: msg.from, kind: msg.kind, error: String((e as Error)?.message ?? e).slice(0, 300) }).catch(() => undefined);
 						await sendText(msg.from, "عذراً، صار خطأ. حاول مرة ثانية بعد شوي.\nSorry, something went wrong. Please try again in a moment.");
 					}
 				}
@@ -168,7 +169,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	};
 	if (path === "/" && req.method === "GET") {
 		const stalls = (
-			await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') ORDER BY claimed DESC, id DESC LIMIT 200").all<Seller>()
+			await db().prepare("SELECT * FROM sellers WHERE status IN ('live','listed') AND COALESCE(source, '') != 'test' ORDER BY claimed DESC, id DESC LIMIT 200").all<Seller>()
 		).results;
 		return html(findScreen({ buyer, stalls: await withProducts(stalls), saved: await savedIds(buyer?.id), spotForm: spotForm() }));
 	}
@@ -622,10 +623,10 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const help = (
 			await db()
 				.prepare(
-					`SELECT e.created_at, json_extract(e.data, '$.phone') AS phone, s.name, s.name_ar, s.web_key FROM events e LEFT JOIN sellers s ON s.id = e.seller_id
-					 WHERE e.kind IN ('login_help', 'wa_unreachable', 'guard_pause') AND e.created_at > datetime('now', '-3 days') ORDER BY e.id DESC LIMIT 20`,
+					`SELECT e.created_at, e.kind, json_extract(e.data, '$.phone') AS phone, s.name, s.name_ar, s.web_key FROM events e LEFT JOIN sellers s ON s.id = e.seller_id
+					 WHERE e.kind IN ('login_help', 'wa_unreachable', 'guard_pause', 'human_help', 'seller_deleted') AND e.created_at > datetime('now', '-3 days') ORDER BY e.id DESC LIMIT 20`,
 				)
-				.all<{ created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }>()
+				.all<{ created_at: string; kind: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }>()
 		).results;
 		const feedbackHtml = feedbackPanel(await recentFeedback(), url.searchParams.get("key")!);
 		return html(
@@ -664,9 +665,16 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	// Delivery progress after the courier is booked.
-	mm = m(/^\/seller\/console\/order\/(\d+)\/(shipped|delivered)$/);
+	mm = m(/^\/seller\/console\/order\/(\d+)\/(booked|shipped|delivered)$/);
 	if (mm && req.method === "POST") {
 		if (!isAdmin(url)) return new Response("forbidden", { status: 403 });
+		// "booked": a host booked the courier (Quiqup dashboard or phone); an optional "courier_ref" is kept.
+		if (mm[2] === "booked") {
+			const ref = cleanPublic(String((await req.formData().catch(() => null))?.get("courier_ref") ?? ""), 60);
+			await db().prepare("UPDATE orders SET status = 'booked', courier_ref = COALESCE(?, courier_ref), updated_at = datetime('now') WHERE id = ? AND status = 'confirmed'").bind(ref, Number(mm[1])).run();
+			await logEvent("order_booked", { order_id: Number(mm[1]), by: "host" });
+			return Response.redirect(`${base}/seller/console?key=${encodeURIComponent(url.searchParams.get("key")!)}`, 303);
+		}
 		const from = mm[2] === "shipped" ? ["confirmed", "booked"] : ["confirmed", "booked", "shipped"];
 		const r = await db()
 			.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => "?").join(",")})`)

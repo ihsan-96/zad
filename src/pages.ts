@@ -587,7 +587,7 @@ ${live
 		(o) => `<article class="task waiting"><div class="task-head"><div><div class="task-title">${esc(o.ref ?? "#" + o.id)} · ${txt(names(o.stall, o.stall_ar)[0])}</div>
 <div class="meta" style="margin-top:4px"><span>${aed(o.subtotal_aed)}</span>${o.town ? `<span>${icon("home", 13)}<bdi>${esc(o.town)}</bdi></span>` : ""}</div></div>${statusBadge(o.status)}</div>
 <div class="task-body">${buyerLine(o)}</div>
-<div class="task-foot cluster">${o.status !== "shipped" ? `<form method="post" action="${act(o, "shipped")}"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markShipped"))}</button></form>` : ""}<form method="post" action="${act(o, "delivered")}"><button class="btn btn-success btn-sm">${icon("check", 14)}${esc(t("con.markDelivered"))}</button></form></div></article>`,
+<div class="task-foot cluster">${o.status === "confirmed" ? `<form method="post" action="${act(o, "booked")}" class="cluster" style="gap:6px"><input class="input" name="courier_ref" placeholder="${esc(t("con.courierRef"))}" style="height:34px;width:190px;font-size:13px" dir="ltr"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markBooked"))}</button></form>` : ""}${o.status !== "shipped" ? `<form method="post" action="${act(o, "shipped")}"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markShipped"))}</button></form>` : ""}<form method="post" action="${act(o, "delivered")}"><button class="btn btn-success btn-sm">${icon("check", 14)}${esc(t("con.markDelivered"))}</button></form></div></article>`,
 	)
 	.join("")}`;
 }
@@ -732,13 +732,13 @@ ${s.name && s.name_ar && s.name !== s.name_ar ? `<div style="font-size:22px;marg
 }
 
 /** Sellers who could not get a sign-in code: a host calls them, checks who they are, and sends the shop link. */
-export function signInHelpPanel(rows: { created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null }[]) {
+export function signInHelpPanel(rows: { created_at: string; phone: string; name: string | null; name_ar: string | null; web_key: string | null; kind?: string | null }[]) {
 	if (!rows.length) return "";
 	return `<section class="panel" style="margin-top:24px;border-color:var(--warning-border)">
 <div class="panel-head"><div><h2>${esc(t("con.signin"))}<span class="count">${rows.length}</span></h2><p>${esc(t("con.signinSub"))}</p></div>${icon("phone", 18)}</div>
 ${rows
 	.map(
-		(r) => `<div style="padding:12px 20px;border-top:1px solid var(--border)" class="between small"><span><b dir="auto">${esc(r.name_ar ?? r.name ?? "—")}</b> · <a href="tel:+${esc(r.phone)}" dir="ltr">+${esc(r.phone)}</a> · <a href="https://wa.me/${esc(r.phone)}" target="_blank" rel="noopener">WhatsApp</a>${r.web_key ? ` · <a href="/seller/shop/${esc(r.web_key)}" target="_blank" rel="noopener">${esc(t("con.shopLink"))}</a>` : ""}</span><span class="faint">${when(r.created_at)}</span></div>`,
+		(r) => `<div style="padding:12px 20px;border-top:1px solid var(--border)" class="between small"><span>${r.kind ? `${badge(esc(t(`con.kind.${r.kind}`)), r.kind === "human_help" || r.kind === "login_help" ? "warning" : "neutral")} ` : ""}<b dir="auto">${esc(r.name_ar ?? r.name ?? "—")}</b> · <a href="tel:+${esc(r.phone)}" dir="ltr">+${esc(r.phone)}</a> · <a href="https://wa.me/${esc(r.phone)}" target="_blank" rel="noopener">WhatsApp</a>${r.web_key ? ` · <a href="/seller/shop/${esc(r.web_key)}" target="_blank" rel="noopener">${esc(t("con.shopLink"))}</a>` : ""}</span><span class="faint">${when(r.created_at)}</span></div>`,
 	)
 	.join("")}</section>`;
 }
