@@ -499,6 +499,11 @@ export const STRINGS: Record<string, Entry> = {
 	"order.unit": { en: "Unit price", ar: "سعر الوحدة", hi: "रेट", ur: "فی یونٹ قیمت", ml: "യൂണിറ്റ് വില" },
 	"order.onRequest": { en: "On request", ar: "عند الطلب", hi: "विक्रेता बताएगा", ur: "دکاندار بتائے گا", ml: "ചോദിച്ചറിയുക" },
 	"order.seeNote": { en: "See the note sent with the order.", ar: "راجع الملاحظة المرسلة مع الطلب.", hi: "ऑर्डर के साथ भेजा गया नोट देखें।", ur: "آرڈر کے ساتھ بھیجا گیا نوٹ دیکھیں۔", ml: "ഓർഡറിനൊപ്പം അയച്ച കുറിപ്പ് കാണുക." },
+	"order.changedTitle": { en: "The seller changed your order", ar: "عدّل البائع طلبك", hi: "विक्रेता ने आपका ऑर्डर बदला", ur: "دکاندار نے آپ کا آرڈر بدل دیا", ml: "വിൽപ്പനക്കാരൻ നിങ്ങളുടെ ഓർഡർ മാറ്റി" },
+	"order.changedBody": { en: "They had less than you ordered:", ar: "كان لديه أقل مما طلبت:", hi: "उनके पास आपके ऑर्डर से कम था:", ur: "ان کے پاس آپ کے آرڈر سے کم تھا:", ml: "നിങ്ങൾ ഓർഡർ ചെയ്തതിലും കുറവേ അവരുടെ കൈയിലുണ്ടായിരുന്നുള്ളൂ:" },
+	"order.changedLine": { en: "{qty} × {name} (you ordered {was})", ar: "{qty} × {name} (طلبت {was})", hi: "{qty} × {name} (आपने {was} ऑर्डर किए थे)", ur: "{qty} × {name} (آپ نے {was} آرڈر کیے تھے)", ml: "{qty} × {name} (നിങ്ങൾ ഓർഡർ ചെയ്തത് {was})" },
+	"order.changedGone": { en: "{name}: not available (you ordered {was})", ar: "{name}: غير متوفر (طلبت {was})", hi: "{name}: उपलब्ध नहीं (आपने {was} ऑर्डर किए थे)", ur: "{name}: دستیاب نہیں (آپ نے {was} آرڈر کیے تھے)", ml: "{name}: ലഭ്യമല്ല (നിങ്ങൾ ഓർഡർ ചെയ്തത് {was})" },
+	"con.changed": { en: "Seller changed it; the customer ordered", ar: "عدّله البائع؛ طلب الزبون" },
 	"order.pendingPrice": {
 		en: "Price to be confirmed by the seller. You don't pay anything until they confirm.",
 		ar: "السعر بانتظار تأكيد البائع. لن تدفع شيئاً حتى يؤكده.",

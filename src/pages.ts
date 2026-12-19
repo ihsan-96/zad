@@ -586,7 +586,18 @@ ${live
 	.map(
 		(o) => `<article class="task waiting"><div class="task-head"><div><div class="task-title">${esc(o.ref ?? "#" + o.id)} · ${txt(names(o.stall, o.stall_ar)[0])}</div>
 <div class="meta" style="margin-top:4px"><span>${aed(o.subtotal_aed)}</span>${o.town ? `<span>${icon("home", 13)}<bdi>${esc(o.town)}</bdi></span>` : ""}</div></div>${statusBadge(o.status)}</div>
-<div class="task-body">${buyerLine(o)}</div>
+<div class="task-body">${buyerLine(o)}${
+			o.adjusted_from
+				? (() => {
+						try {
+							const was = (JSON.parse(o.adjusted_from) as OrderItem[]).filter((i) => i.product_id > 0);
+							return `<p class="small muted" style="margin-top:6px">${icon("info", 13)} ${esc(t("con.changed"))}: <span dir="auto">${esc(was.map((i) => `${i.qty} × ${i.name}`).join("، "))}</span></p>`;
+						} catch {
+							return "";
+						}
+					})()
+				: ""
+		}</div>
 <div class="task-foot cluster">${o.status === "confirmed" ? `<form method="post" action="${act(o, "booked")}" class="cluster" style="gap:6px"><input class="input" name="courier_ref" placeholder="${esc(t("con.courierRef"))}" style="height:34px;width:190px;font-size:13px" dir="ltr"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markBooked"))}</button></form>` : ""}${o.status !== "shipped" ? `<form method="post" action="${act(o, "shipped")}"><button class="btn btn-secondary btn-sm">${icon("truck", 14)}${esc(t("con.markShipped"))}</button></form>` : ""}<form method="post" action="${act(o, "delivered")}"><button class="btn btn-success btn-sm">${icon("check", 14)}${esc(t("con.markDelivered"))}</button></form></div></article>`,
 	)
 	.join("")}`;

@@ -400,6 +400,24 @@ export function orderScreen(o: { buyer: Account | null; order: Order; s: Seller;
 	// A request without prices (the visitor described what they want): no totals until the seller answers.
 	const asking = x.subtotal_aed <= 0;
 	const fee = x.fee_payer === "seller" ? 0 : x.delivery_fee_aed;
+	// The seller accepted the order with less than was asked for: say what changed, per product.
+	const changes = (() => {
+		if (!x.adjusted_from) return [] as string[];
+		let before: OrderItem[] = [];
+		try {
+			before = JSON.parse(x.adjusted_from) as OrderItem[];
+		} catch {
+			return [] as string[];
+		}
+		const now = new Map(lines.map((i) => [i.product_id, i.qty]));
+		return before
+			.filter((b) => b.product_id > 0 && (now.get(b.product_id) ?? 0) !== b.qty)
+			.map((b) => {
+				const name = o.itemNames.get(b.product_id) ?? b.name;
+				const q = now.get(b.product_id) ?? 0;
+				return q > 0 ? t("order.changedLine", { qty: String(q), name, was: String(b.qty) }) : t("order.changedGone", { name, was: String(b.qty) });
+			});
+	})();
 	return screen(
 		`${t("order.title", { id: orderCode(x) })} · Zad`,
 		`<section class="card" style="margin-top:4px">
@@ -409,6 +427,7 @@ export function orderScreen(o: { buyer: Account | null; order: Order; s: Seller;
 ${ended ? `<div style="margin-top:10px">${alert(esc(x.status === "expired" ? t("order.endedExpired") : t("order.endedDeclined")), "neutral")}</div>` : track(x.status)}
 ${x.pickup_date && (x.status === "confirmed" || x.status === "booked") ? `<p class="small muted" style="margin-top:12px">${icon("truck", 14)} ${t("order.pickup", { day: `<b>${esc(day(x.pickup_date))}</b>` })}</p>` : ""}
 </section>
+${changes.length && !ended ? `<div style="margin-top:12px">${alert(`${esc(t("order.changedBody"))}<ul style="margin:6px 0 0;padding-inline-start:18px">${changes.map((c) => `<li dir="auto">${esc(c)}</li>`).join("")}</ul>`, "info", esc(t("order.changedTitle")))}</div>` : ""}
 ${s.source === "demo" ? `<div style="margin-top:12px">${alert(esc(t("demo.notice")), "warning")}</div>` : ""}
 <section class="card"><h2>${esc(t("order.items"))}</h2>
 ${lines
