@@ -201,11 +201,22 @@ const URL_RE = /\b(?:https?:\/\/|www\.)\S+/gi;
 const PHONE_RE = /\+?\d[\d\s-]{7,}\d/g;
 const CONTROL_RE = /[\u0000-\u0008\u000B-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
 
+/** Known misspellings of local products, fixed whole-word wherever product names are saved. */
+const SPELLING: [RegExp, string][] = [
+	[/(^|\s)(ال)?سكرى(?=\s|$)/g, "$1$2سكري"],
+	[/(^|\s)صمر(?=\s|$)/g, "$1سمر"],
+	[/\bSamr\b/g, "Samar"],
+	[/\bSokk?ari\b|\bSokry\b|\bSukari\b/gi, "Sukkari"],
+	[/\bKhalas\b|\bKhulas\b/gi, "Khlas"],
+	[/\bMajdool\b|\bMejdool\b/gi, "Medjool"],
+];
+export const fixSpelling = (s: string | null): string | null => (s == null ? s : SPELLING.reduce((t, [re, to]) => t.replace(re, to), s));
+
 /** A name or short text shown publicly: no links, phone numbers or control characters, and a length cap. */
 export function cleanPublic(v: unknown, max: number): string | null {
 	if (typeof v !== "string") return null;
 	const s = v.replace(CONTROL_RE, "").replace(URL_RE, "").replace(PHONE_RE, "").replace(/\s+/g, " ").trim().slice(0, max);
-	return s || null;
+	return fixSpelling(s) || null;
 }
 
 export const cleanPrice = (v: unknown): number | null => {

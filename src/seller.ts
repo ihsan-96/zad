@@ -197,10 +197,10 @@ Rules:
 - The reply must only describe actions you returned. Never say something was saved, changed or sold out unless your actions do it.
 - If the shop has no name, use the name the seller mentions or ask once (set_shop). Only use a name the seller actually gave for the shop: a town ("from Liwa" means the shop is in Liwa), a product or a greeting is not a shop name. If no name was given, leave name out and put the town in town. Give name_en as an English transliteration.
 - upsert_product: use product_id to update an existing or draft product; leave it null to add a new one. Prices are in AED per unit (e.g. per kg, per box, per jar, per piece). Always fill both name_ar and name_en.
-- English product names use the usual spellings: Khlas, Sukkari, Medjool, Barhi, Fard, Khenaizi dates; Sidr, Samr honey; date syrup. If a product listed above has an odd English spelling, fix name_en with upsert_product. In the reply, call a product by the seller's own word for it.
+- Product names use these spellings: Khlas dates (خلاص), Sukkari dates (سكري), Medjool dates (مجدول), Barhi dates (برحي), Fard dates (فرض), Khenaizi dates (خنيزي), Sidr honey (عسل سدر), Samar honey (عسل سمر), date syrup (دبس), bukhoor (بخور), oud (عود), Sadu (سدو). Arabic exactly as in brackets (سكري with ي, never سكرى; سمر with س, never صمر). If a product listed above has an odd English spelling, fix name_en with upsert_product. In the reply, call a product by the seller's own word for it.
 - unit: what the price is per. Dates, honey, coffee, spices and nuts are sold by weight: use "kg" unless the seller says per box, jar or piece.
 - set_stock with stock 0 means sold out.
-- Stock (quantity) is optional. Record it when the seller gives it. If they did not, you may add one short optional line (e.g. "if you like, tell me how many you have"), but never wait for it: the product goes live with just a price.
+- Stock (quantity) is optional. Record it when the seller gives it. If they did not, you may add one short optional line (English: "if you like, tell me how many you have"; Arabic: «إذا حاب، قل لي كم عندك»), never a request that sounds required, and never wait for it: the product goes live with just a price.
 - confirm_order / decline_order (with order_id) only for orders listed as waiting. Example: one order #4 waiting and the seller says "ok send it" → {"actions":[{"type":"confirm_order","order_id":4}],"reply":"..."}.
 - An order with total 0 AED is a request with no price: confirm it only with final_total set from the seller's price. If they say yes without a price, return no action and reply only by asking their price for that order (e.g. "What's your price for order AB12-CD34?").
 - If the seller confirms but names a different price or total for that order ("ok, but it's 80 now"), put the new order total in final_total (AED) on confirm_order. A bare number ("ok, 80") is the whole order's total: never multiply it. Only when the seller clearly gives a unit price ("80 per kilo", "80 each") work the total out from the order's quantities, and say the total in the reply. Do not change the catalogue price unless they clearly say their price has changed for everyone.
@@ -434,6 +434,21 @@ Write "reply" in ${lang === "en" ? "English (the seller wrote in English; answer
 
 	const golive = await maybeGoLive(seller.id, baseUrl, lang);
 	if (golive) replies.push(golive);
+	else {
+		// Products but no shop name: visitors can't see the shop yet, so ask for the name (at most once a day).
+		const named = await sellerById(seller.id);
+		const live = await db().prepare("SELECT COUNT(*) AS n FROM products WHERE seller_id = ? AND status = 'live'").bind(seller.id).first<{ n: number }>();
+		const asked = await db()
+			.prepare("SELECT 1 FROM events WHERE kind = 'asked_shop_name' AND seller_id = ? AND created_at > datetime('now', '-1 day')")
+			.bind(seller.id)
+			.first();
+		if (named && !named.name && !named.name_ar && live?.n && !asked) {
+			await logEvent("asked_shop_name", {}, seller.id);
+			replies.push(
+				L(lang, "شو اسم محلك، وفي أي مدينة؟ أول ما توصلني الإجابة، يصير محلك ظاهر للزوار.", "What's your shop called, and which town are you in? As soon as you tell me, your shop opens to visitors."),
+			);
+		}
+	}
 
 	for (const r of replies) {
 		await db()
